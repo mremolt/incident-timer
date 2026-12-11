@@ -34,8 +34,9 @@ Then go through the list for your OS and note anything that doesn't match.
    alarm-clock icon appears in the tray / top bar / menu bar.
 2. Start it a second time: it refuses ("already running"; on Windows as a
    notification), the first one keeps running.
-3. Menu → **Settings…**: the window opens; set interval `1m`, end time a few
-   minutes from now, Save.
+3. Menu → **Settings…**: the window opens with one preset "Default" (15m,
+   18:00); set its interval to `1m` and the end time a few minutes from now,
+   Save.
 4. Menu → **Start**: the countdown starts (see per-OS notes for where it shows).
 5. After a minute: a notification appears, **with sound**, and **stays** until
    dismissed (unless `persistent = false`).
@@ -47,7 +48,15 @@ Then go through the list for your OS and note anything that doesn't match.
 9. Menu → **Settings…** → tick **Start at login**, Save; log out and in (or
    reboot): the app starts. Then untick it, Save, and check it doesn't start
    next time.
-10. Menu → **Quit**: the icon disappears.
+10. Presets: in **Settings…** click **+ Add preset**, name it e.g. `Late &
+    night` (interval `2m`), Save. The menu shows both presets as check items
+    and "Start (Default)". Check the other one: "Start (Late & night)"; Start,
+    then switch back while running: the countdown restarts with `1m`.
+11. Settings: ⚙ on a preset, set its own title, Save: its reminders use that
+    title, the other preset's don't. Reorder with ↑/↓: the menu order follows.
+    Rename the checked preset, Save: it stays checked.
+12. Quit and start again: the last used preset is still checked.
+13. Menu → **Quit**: the icon disappears.
 
 ### Windows 11
 - Countdown: the icon shows the minutes left as a number (blue badge;

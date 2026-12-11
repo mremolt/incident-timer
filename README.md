@@ -15,14 +15,28 @@ incident-timer --help
 
 Settings live in a config file. On first start a commented template
 (`config.example.toml`) is created at the default location (`--help` shows the
-path for your OS), set to a reminder every 15 minutes until 18:00, so **Start**
-works right away. Edit it via **Settings…** in the menu or in a text editor.
-Changes on disk are picked up while running. `interval` and `end` are required.
+path for your OS) with one preset, "Default": a reminder every 15 minutes
+until 18:00, so **Start** works right away. Edit it via **Settings…** in the
+menu or in a text editor. Changes on disk are picked up while running.
+
+**Presets** are named timers (`[[preset]]` tables with `name`, `interval`,
+`end`), e.g. one per shift. The notification keys (`title`, `message`,
+`sound`, `persistent`) at the top are shared; a preset may override any of
+them. In the settings window presets are a table: add, rename, reorder (the
+order is the menu order), delete, and ⚙ for a preset's own notification
+settings. A config file from 0.3 or older (top-level `interval`/`end`) is
+read as one preset named "Default" and converted on the next Save.
 
 The menu:
 
-- **Start / Stop** – the timer waits for a manual Start after launch.
+- **Start / Stop** – the timer waits for a manual Start after launch. With
+  two or more presets it says which one it starts, e.g. "Start (Early)".
 - **I checked – restart countdown** – restarts the interval from now.
+- **Presets** (with two or more) – check items; the checked one is what Start
+  runs. Picking another while running switches right away and restarts the
+  countdown. The last used one is preselected next time (kept in
+  `state.toml` next to the log file; macOS: `~/Library/Application
+  Support/incident-timer/`).
 - **Settings…** – small window to edit the config file (keeps comments).
 - **Open config file** – opens `config.toml` in your editor.
 - **Open log file** – warnings and errors, e.g. why the config can't be used
