@@ -11,7 +11,7 @@ mod icon;
 mod present;
 
 use std::fs::File;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, Command};
 use std::time::Duration;
 
@@ -24,7 +24,8 @@ use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
 use crate::autostart::{self, SystemAutostart};
 use crate::notify::SystemNotifier;
-use controller::{AutostartState, ConfigFile, Controller, Desktop, MenuAction, Services, TrayView};
+pub use controller::ConfigFile;
+use controller::{AutostartState, Controller, Desktop, MenuAction, Services, TrayView};
 use present::{IconKind, Platform, Presentation};
 
 const ID_START_STOP: &str = "start-stop";
@@ -54,10 +55,10 @@ enum UserEvent {
 
 type App = Controller<TrayIconView, SystemNotifier, SystemAutostart, ProcessDesktop>;
 
-pub fn run(config_path: PathBuf, explicit_config: bool) -> Result<()> {
+pub fn run(config: ConfigFile) -> Result<()> {
     let lock_dir = dirs::runtime_dir().unwrap_or_else(std::env::temp_dir);
     let _lock = single_instance_lock(&lock_dir)?;
-    if let Err(e) = crate::config::create_if_missing(&config_path) {
+    if let Err(e) = crate::config::create_if_missing(config.path()) {
         eprintln!("warning: {e:#}");
     }
 
@@ -104,11 +105,10 @@ pub fn run(config_path: PathBuf, explicit_config: bool) -> Result<()> {
                     Ok(services) => {
                         println!(
                             "Incident Timer is running in the top bar. Config: {}",
-                            config_path.display()
+                            config.path().display()
                         );
-                        let config = ConfigFile::new(config_path.clone(), explicit_config);
                         app = Some(Controller::new(
-                            config,
+                            config.clone(),
                             Platform::CURRENT,
                             services,
                             &ZonedDateTime::now(),
@@ -116,7 +116,7 @@ pub fn run(config_path: PathBuf, explicit_config: bool) -> Result<()> {
                     }
                     Err(e) => {
                         init_error = Some(e);
-                        *control_flow = ControlFlow::Exit;
+                        *control_flow = ControlFlow::ExitWithCode(2);
                     }
                 }
             }
@@ -133,9 +133,9 @@ pub fn run(config_path: PathBuf, explicit_config: bool) -> Result<()> {
                 }
             }
             TaoEvent::LoopDestroyed => {
+                // tao then exits the process with the ExitWithCode code.
                 if let Some(e) = init_error.take() {
                     crate::report_error(&e);
-                    std::process::exit(2);
                 }
             }
             _ => {}
@@ -150,7 +150,9 @@ struct TrayIconView {
     start_stop: MenuItem,
     checked: MenuItem,
     autostart: CheckMenuItem,
-    icon: Option<IconKind>,
+    /// What is shown now; only changed parts are updated, since each menu
+    /// update is a D-Bus round trip on Linux.
+    last: Option<Presentation>,
 }
 
 impl TrayIconView {
@@ -189,29 +191,38 @@ impl TrayIconView {
             start_stop,
             checked,
             autostart,
-            icon: None,
+            last: None,
         })
     }
 }
 
 impl TrayView for TrayIconView {
     fn show(&mut self, p: &Presentation) {
-        if self.icon.as_ref() != Some(&p.icon) {
-            match make_icon(&p.icon) {
-                Ok(icon) => {
-                    if let Err(e) = set_icon(&self.tray, icon) {
-                        eprintln!("warning: cannot set tray icon: {e}");
-                    }
-                    self.icon = Some(p.icon.clone());
-                }
-                Err(e) => eprintln!("warning: {e:#}"),
-            }
+        let old = self.last.take();
+        let same =
+            |eq: fn(&Presentation, &Presentation) -> bool| old.as_ref().is_some_and(|o| eq(o, p));
+        if !same(|a, b| a.icon == b.icon)
+            && let Err(e) = make_icon(&p.icon)
+                .and_then(|icon| set_icon(&self.tray, icon).context("cannot set tray icon"))
+        {
+            eprintln!("warning: {e:#}");
         }
-        self.tray.set_title(p.title.as_deref());
-        let _ = self.tray.set_tooltip(Some(&p.tooltip));
-        self.status.set_text(&p.status);
-        self.start_stop.set_text(p.start_stop);
-        self.checked.set_enabled(p.checked_enabled);
+        if !same(|a, b| a.title == b.title) {
+            self.tray.set_title(p.title.as_deref());
+        }
+        if !same(|a, b| a.tooltip == b.tooltip) {
+            let _ = self.tray.set_tooltip(Some(&p.tooltip));
+        }
+        if !same(|a, b| a.status == b.status) {
+            self.status.set_text(&p.status);
+        }
+        if !same(|a, b| a.start_stop == b.start_stop) {
+            self.start_stop.set_text(p.start_stop);
+        }
+        if !same(|a, b| a.checked_enabled == b.checked_enabled) {
+            self.checked.set_enabled(p.checked_enabled);
+        }
+        self.last = Some(p.clone());
     }
 
     fn set_autostart(&mut self, state: AutostartState) {
@@ -303,8 +314,12 @@ fn single_instance_lock(dir: &Path) -> Result<File> {
         .write(true)
         .open(&path)
         .with_context(|| format!("cannot create {}", path.display()))?;
-    file.try_lock()
-        .map_err(|_| anyhow!("Incident Timer is already running"))?;
+    file.try_lock().map_err(|e| match e {
+        std::fs::TryLockError::WouldBlock => anyhow!("Incident Timer is already running"),
+        std::fs::TryLockError::Error(e) => {
+            anyhow!(e).context(format!("cannot lock {}", path.display()))
+        }
+    })?;
     Ok(file)
 }
 

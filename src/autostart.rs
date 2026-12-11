@@ -18,6 +18,8 @@ pub trait Autostart {
     /// False if this OS has no implementation (the menu item is disabled).
     fn supported(&self) -> bool;
     fn is_enabled(&self) -> bool;
+    /// The program the entry starts, if there is one and it can be read back.
+    fn target(&self) -> Option<PathBuf>;
     /// Starts the tray at login, with `--config` if `config` is given.
     fn enable(&mut self, config: Option<&Path>) -> Result<()>;
     fn disable(&mut self) -> Result<()>;
@@ -30,7 +32,7 @@ pub trait Autostart {
     expect(dead_code, reason = "each OS uses only its own entry format")
 )]
 mod entry {
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
     /// `LaunchAgent` label (and plist file name) on macOS.
     pub const LAUNCH_AGENT_LABEL: &str = "incident-timer.tray";
@@ -137,6 +139,65 @@ mod entry {
             .join(" ")
     }
 
+    /// The program a desktop entry written by `desktop_entry` starts.
+    pub fn desktop_target(text: &str) -> Option<PathBuf> {
+        let exec = text.lines().find_map(|l| l.strip_prefix("Exec="))?;
+        // Undo `desktop_exec_quote` in reverse: `%%`, string escapes, quoting.
+        let exec = exec.replace("%%", "%");
+        let mut unescaped = String::new();
+        let mut chars = exec.chars();
+        while let Some(c) = chars.next() {
+            match (c, c == '\\') {
+                (_, true) => match chars.next() {
+                    Some('\\') | None => unescaped.push('\\'),
+                    Some('s') => unescaped.push(' '),
+                    Some(other) => {
+                        unescaped.push('\\');
+                        unescaped.push(other);
+                    }
+                },
+                _ => unescaped.push(c),
+            }
+        }
+        let Some(quoted) = unescaped.strip_prefix('"') else {
+            return unescaped.split(' ').next().map(PathBuf::from);
+        };
+        let mut arg = String::new();
+        let mut chars = quoted.chars();
+        while let Some(c) = chars.next() {
+            match c {
+                '"' => return Some(PathBuf::from(arg)),
+                '\\' => arg.push(chars.next()?),
+                _ => arg.push(c),
+            }
+        }
+        None // unterminated quote
+    }
+
+    /// The program a plist written by `launch_agent_plist` starts.
+    pub fn plist_target(text: &str) -> Option<PathBuf> {
+        let args = &text[text.find("<key>ProgramArguments</key>")?..];
+        let start = args.find("<string>")? + "<string>".len();
+        let end = start + args[start..].find("</string>")?;
+        let value = args[start..end]
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&apos;", "'")
+            .replace("&amp;", "&");
+        Some(PathBuf::from(value))
+    }
+
+    /// The program a `Run` key command from `run_key_command` starts. Paths
+    /// can't contain `"`, so the first quoted or space-separated word is it.
+    pub fn run_key_target(command: &str) -> Option<PathBuf> {
+        let exe = match command.strip_prefix('"') {
+            Some(rest) => rest.split('"').next()?,
+            None => command.split([' ', '\t']).next()?,
+        };
+        (!exe.is_empty()).then(|| PathBuf::from(exe))
+    }
+
     /// Quotes one argument so `CommandLineToArgvW` (the MSVC C runtime rules)
     /// reads it back unchanged.
     pub(super) fn windows_quote(arg: &str) -> String {
@@ -176,8 +237,10 @@ mod entry {
 pub struct FileAutostart {
     /// `None` if the OS reports no suitable directory.
     path: Option<PathBuf>,
-    exe: PathBuf,
+    /// `None` if the running executable's path is unknown.
+    exe: Option<PathBuf>,
     render: fn(&Path, Option<&Path>) -> String,
+    parse: fn(&str) -> Option<PathBuf>,
 }
 
 #[cfg_attr(
@@ -201,13 +264,19 @@ impl Autostart for FileAutostart {
         self.path.as_ref().is_some_and(|p| p.exists())
     }
 
+    fn target(&self) -> Option<PathBuf> {
+        let text = std::fs::read_to_string(self.path.as_ref()?).ok()?;
+        (self.parse)(&text)
+    }
+
     fn enable(&mut self, config: Option<&Path>) -> Result<()> {
         let path = self.path()?;
+        let exe = self.exe.as_deref().ok_or_else(no_exe)?;
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)
                 .with_context(|| format!("cannot create {}", dir.display()))?;
         }
-        std::fs::write(path, (self.render)(&self.exe, config))
+        std::fs::write(path, (self.render)(exe, config))
             .with_context(|| format!("cannot write {}", path.display()))
     }
 
@@ -222,9 +291,14 @@ impl Autostart for FileAutostart {
     }
 }
 
-fn current_exe() -> PathBuf {
-    // Without it, the entry would start whatever `incident-timer` is on PATH.
-    std::env::current_exe().unwrap_or_else(|_| PathBuf::from("incident-timer"))
+/// The running executable. Without it no entry is written: a bare
+/// `incident-timer` might start some other copy found on PATH.
+fn current_exe() -> Option<PathBuf> {
+    std::env::current_exe().ok()
+}
+
+fn no_exe() -> anyhow::Error {
+    anyhow!("cannot determine the path of the running program")
 }
 
 #[cfg(windows)]
@@ -249,6 +323,7 @@ pub fn system() -> SystemAutostart {
         }),
         exe: current_exe(),
         render: entry::launch_agent_plist,
+        parse: entry::plist_target,
     }
 }
 
@@ -259,6 +334,7 @@ pub fn system() -> SystemAutostart {
         path: dirs::config_dir().map(|d| d.join("autostart").join("incident-timer.desktop")),
         exe: current_exe(),
         render: entry::desktop_entry,
+        parse: entry::desktop_target,
     }
 }
 
@@ -269,19 +345,19 @@ mod run_key {
     use anyhow::{Context, Result};
     use windows_registry::CURRENT_USER;
 
-    use super::Autostart;
-    use super::entry::run_key_command;
+    use super::entry::{run_key_command, run_key_target};
+    use super::{Autostart, no_exe};
 
     const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 
     /// A value under `HKCU\…\Run`.
     pub struct RunKey {
         name: String,
-        exe: PathBuf,
+        exe: Option<PathBuf>,
     }
 
     impl RunKey {
-        pub fn new(name: &str, exe: PathBuf) -> Self {
+        pub fn new(name: &str, exe: Option<PathBuf>) -> Self {
             RunKey {
                 name: name.to_owned(),
                 exe,
@@ -305,10 +381,15 @@ mod run_key {
             self.value().is_some()
         }
 
+        fn target(&self) -> Option<PathBuf> {
+            run_key_target(&self.value()?)
+        }
+
         fn enable(&mut self, config: Option<&Path>) -> Result<()> {
+            let exe = self.exe.as_deref().ok_or_else(no_exe)?;
             CURRENT_USER
                 .create(RUN_KEY)
-                .and_then(|k| k.set_string(&self.name, run_key_command(&self.exe, config)))
+                .and_then(|k| k.set_string(&self.name, run_key_command(exe, config)))
                 .with_context(|| format!(r"cannot write HKCU\{RUN_KEY}\{}", self.name))
         }
 
@@ -333,7 +414,7 @@ mod run_key {
         fn writes_and_removes_the_run_value() {
             let name = format!("incident-timer-test-{}", std::process::id());
             let exe = PathBuf::from(r"C:\Program Files\Incident Timer\incident-timer.exe");
-            let mut key = RunKey::new(&name, exe);
+            let mut key = RunKey::new(&name, Some(exe.clone()));
             assert!(!key.is_enabled());
             key.enable(Some(Path::new(r"C:\cfg dir\config.toml")))
                 .unwrap();
@@ -343,6 +424,7 @@ mod run_key {
                     r#""C:\Program Files\Incident Timer\incident-timer.exe" --config "C:\cfg dir\config.toml""#
                 )
             );
+            assert_eq!(key.target(), Some(exe));
             key.disable().unwrap();
             assert!(!key.is_enabled());
             key.disable().unwrap(); // idempotent
@@ -423,8 +505,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let a = FileAutostart {
             path: Some(dir.join("sub").join("entry")),
-            exe: PathBuf::from("/opt/it/incident-timer"),
+            exe: Some(PathBuf::from("/opt/it/incident-timer")),
             render: desktop_entry,
+            parse: desktop_target,
         };
         (dir, a)
     }
@@ -433,8 +516,10 @@ mod tests {
     fn file_entry_is_written_and_removed() {
         let (dir, mut a) = file_autostart("file");
         assert!(a.supported() && !a.is_enabled());
+        assert_eq!(a.target(), None);
         a.enable(None).unwrap();
         assert!(a.is_enabled());
+        assert_eq!(a.target(), Some(PathBuf::from("/opt/it/incident-timer")));
         let text = std::fs::read_to_string(dir.join("sub").join("entry")).unwrap();
         assert_eq!(
             text,
@@ -475,10 +560,51 @@ mod tests {
     fn no_directory_means_unsupported() {
         let mut a = FileAutostart {
             path: None,
-            exe: PathBuf::from("x"),
+            exe: Some(PathBuf::from("x")),
             render: desktop_entry,
+            parse: desktop_target,
         };
         assert!(!a.supported() && !a.is_enabled());
         assert!(a.enable(None).is_err());
+    }
+
+    #[test]
+    fn unknown_exe_writes_no_entry() {
+        let (dir, mut a) = file_autostart("no-exe");
+        a.exe = None;
+        let err = a.enable(None).unwrap_err();
+        assert!(
+            err.to_string().contains("path of the running program"),
+            "{err}"
+        );
+        assert!(!a.is_enabled());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Every generator's output reads back to the program it starts.
+    #[test]
+    fn entries_round_trip_to_their_program() {
+        let config = Some(Path::new("/c f/c.toml"));
+        for exe in [
+            "/usr/bin/incident-timer",
+            "/home/a b/it",
+            "/odd/$x/\"q\"/50%/b\\s/it",
+            "/Apps/I&T <1>/it's",
+        ] {
+            let exe = Path::new(exe);
+            let desktop = desktop_entry(exe, config);
+            assert_eq!(desktop_target(&desktop).as_deref(), Some(exe), "{desktop}");
+            let plist = launch_agent_plist(exe, config);
+            assert_eq!(plist_target(&plist).as_deref(), Some(exe), "{plist}");
+        }
+        for exe in [r"C:\it\it.exe", r"C:\Program Files\Incident Timer\it.exe"] {
+            let exe = Path::new(exe);
+            let cmd = run_key_command(exe, config);
+            assert_eq!(run_key_target(&cmd).as_deref(), Some(exe), "{cmd}");
+        }
+        assert_eq!(desktop_target("[Desktop Entry]\nName=x\n"), None);
+        assert_eq!(desktop_target("Exec=\"/unterminated"), None);
+        assert_eq!(plist_target("<plist/>"), None);
+        assert_eq!(run_key_target(""), None);
     }
 }

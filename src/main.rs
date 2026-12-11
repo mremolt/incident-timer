@@ -101,7 +101,14 @@ fn run() -> Result<()> {
     let config_path = cli.config.or(default_path);
 
     match cli.command {
-        None | Some(Cmd::Tray) => tray::run(require_path(config_path)?, explicit),
+        None | Some(Cmd::Tray) => {
+            let path = require_path(config_path)?;
+            tray::run(if explicit {
+                tray::ConfigFile::explicit(path)
+            } else {
+                tray::ConfigFile::default_location(path)
+            })
+        }
         Some(Cmd::Settings) => settings_ui::run(require_path(config_path)?),
         Some(Cmd::Autostart { action }) => {
             let mut a = autostart::system();
@@ -116,14 +123,11 @@ fn run() -> Result<()> {
                 AutostartCmd::Disable => a.disable()?,
                 AutostartCmd::Status => {}
             }
-            println!(
-                "Start at login: {}",
-                if a.is_enabled() {
-                    "enabled"
-                } else {
-                    "disabled"
-                }
-            );
+            match (a.is_enabled(), a.target()) {
+                (true, Some(exe)) => println!("Start at login: enabled ({})", exe.display()),
+                (true, None) => println!("Start at login: enabled"),
+                (false, _) => println!("Start at login: disabled"),
+            }
             Ok(())
         }
         Some(Cmd::Test) => {

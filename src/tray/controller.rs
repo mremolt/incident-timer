@@ -54,6 +54,7 @@ pub struct Services<V, N, A, D> {
 }
 
 /// The config file, re-read whenever its modification time changes.
+#[derive(Debug, Clone)]
 pub struct ConfigFile {
     path: PathBuf,
     /// Given with `--config`: start-at-login passes it on.
@@ -62,12 +63,25 @@ pub struct ConfigFile {
 }
 
 impl ConfigFile {
-    pub fn new(path: PathBuf, explicit: bool) -> Self {
+    /// The OS default location; start at login doesn't pass it on.
+    pub fn default_location(path: PathBuf) -> Self {
         ConfigFile {
             path,
-            explicit,
+            explicit: false,
             mtime: None,
         }
+    }
+
+    /// Given with `--config`; start at login passes it on.
+    pub fn explicit(path: PathBuf) -> Self {
+        ConfigFile {
+            explicit: true,
+            ..ConfigFile::default_location(path)
+        }
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
     }
 
     /// Loads the file if it changed since the last call (always with
@@ -121,9 +135,13 @@ impl<V: TrayView, N: Notifier, A: Autostart, D: Desktop> Controller<V, N, A, D> 
             services,
             shown: None,
         };
-        // Keep the start-at-login entry pointing at the current binary.
-        if c.services.autostart.is_enabled()
-            && let Err(e) = c.services.autostart.enable(c.config.arg())
+        // Repoint an enabled start-at-login entry whose program is gone
+        // (e.g. the binary was moved). An entry for another existing build is
+        // left alone, so trying out a build doesn't take it over.
+        let autostart = &mut c.services.autostart;
+        if autostart.is_enabled()
+            && autostart.target().is_none_or(|t| !t.exists())
+            && let Err(e) = autostart.enable(c.config.arg())
         {
             eprintln!("warning: {e:#}");
         }
@@ -248,6 +266,8 @@ mod tests {
     #[derive(Default)]
     struct FakeAutostart {
         enabled: bool,
+        /// The program the entry starts.
+        target: Option<PathBuf>,
         fail: bool,
         /// The `config` argument of every `enable` call.
         enables: Vec<Option<PathBuf>>,
@@ -258,6 +278,9 @@ mod tests {
         }
         fn is_enabled(&self) -> bool {
             self.enabled
+        }
+        fn target(&self) -> Option<PathBuf> {
+            self.target.clone()
         }
         fn enable(&mut self, config: Option<&Path>) -> Result<()> {
             self.enables.push(config.map(Path::to_owned));
@@ -332,7 +355,7 @@ mod tests {
                 desktop: FakeDesktop::default(),
             };
             Controller::new(
-                ConfigFile::new(self.path(), false),
+                ConfigFile::default_location(self.path()),
                 platform,
                 services,
                 &at(9, 0, 0),
@@ -465,27 +488,47 @@ mod tests {
         assert_eq!(c.services().view.autostart, Some(AutostartState::Off));
     }
 
-    #[test]
-    fn refreshes_an_enabled_autostart_entry_on_launch() {
-        let f = Fixture::new("autostart-refresh", VALID);
-        let enabled = FakeAutostart {
-            enabled: true,
-            ..FakeAutostart::default()
-        };
+    fn launch_with(f: &Fixture, autostart: FakeAutostart) -> TestController {
         let services = Services {
             view: FakeView::default(),
             notifier: FakeNotifier::default(),
-            autostart: enabled,
+            autostart,
             desktop: FakeDesktop::default(),
         };
-        let c = Controller::new(
-            ConfigFile::new(f.path(), true),
+        Controller::new(
+            ConfigFile::explicit(f.path()),
             Platform::Linux,
             services,
             &at(9, 0, 0),
-        );
+        )
+    }
+
+    #[test]
+    fn repoints_an_autostart_entry_whose_program_is_gone() {
+        let f = Fixture::new("autostart-gone", VALID);
+        let stale = FakeAutostart {
+            enabled: true,
+            target: Some(f.dir.join("moved-away")),
+            ..FakeAutostart::default()
+        };
+        let c = launch_with(&f, stale);
         assert_eq!(c.services().autostart.enables, vec![Some(f.path())]);
         assert_eq!(c.services().view.autostart, Some(AutostartState::On));
+    }
+
+    #[test]
+    fn leaves_an_autostart_entry_for_another_existing_build_alone() {
+        let f = Fixture::new("autostart-other", VALID);
+        let other = FakeAutostart {
+            enabled: true,
+            target: Some(f.path()), // any existing file
+            ..FakeAutostart::default()
+        };
+        let c = launch_with(&f, other);
+        assert_eq!(
+            c.services().autostart.enables,
+            Vec::<Option<PathBuf>>::new()
+        );
     }
 
     #[test]

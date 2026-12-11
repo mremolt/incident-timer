@@ -119,7 +119,7 @@ fn truncate_utf16(s: &str, max: usize) -> String {
     let mut units = 0;
     for c in s.chars() {
         // Leave room for the ellipsis (1 unit).
-        if units + c.len_utf16() > max - 1 {
+        if units + c.len_utf16() > max.saturating_sub(1) {
             break;
         }
         units += c.len_utf16();

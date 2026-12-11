@@ -32,6 +32,12 @@ const GAP: u16 = 2;
 
 /// RGBA pixels, row-major, `SIZE`×`SIZE`.
 pub fn render(kind: &IconKind) -> Vec<u8> {
+    let glyphs: Vec<[u8; 5]> = match kind {
+        IconKind::Badge {
+            text: Some(text), ..
+        } => text.chars().filter_map(glyph_rows).collect(),
+        _ => Vec::new(),
+    };
     let mut px = Vec::with_capacity(usize::from(SIZE) * usize::from(SIZE) * 4);
     for y in 0..SIZE {
         for x in 0..SIZE {
@@ -44,7 +50,7 @@ pub fn render(kind: &IconKind) -> Vec<u8> {
                 IconKind::Badge { running, text } => {
                     let bg = rounded_square(fx, fy);
                     let fg = match text {
-                        Some(t) => text_coverage(t, x, y),
+                        Some(_) => text_coverage(&glyphs, x, y),
                         None => clock(fx, fy),
                     };
                     let fill = if *running { RUNNING } else { STOPPED };
@@ -85,10 +91,9 @@ fn rounded_square(px: f32, py: f32) -> f32 {
     (RADIUS + 0.5 - dx.hypot(dy)).clamp(0.0, 1.0)
 }
 
-/// 1.0 where pixel (x, y) is inside a character of `text`, centred.
-/// Characters the font doesn't have are skipped.
-fn text_coverage(text: &str, x: u16, y: u16) -> f32 {
-    let glyphs: Vec<[u8; 5]> = text.chars().filter_map(glyph_rows).collect();
+/// 1.0 where pixel (x, y) is inside one of the `glyphs`, centred.
+/// (Characters the font doesn't have were already skipped.)
+fn text_coverage(glyphs: &[[u8; 5]], x: u16, y: u16) -> f32 {
     let Ok(count) = u16::try_from(glyphs.len()) else {
         return 0.0;
     };
