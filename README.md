@@ -67,7 +67,10 @@ Download a package from the GitHub releases page:
   pull in GTK 3 and libayatana-appindicator. Or the `.tar.gz` with the plain
   binary (needs those libraries installed). Any distro with glibc 2.35
   (Ubuntu 22.04) or newer.
-- **Windows:** `.zip` with `incident-timer.exe`; put it anywhere and start it.
+- **Windows:** `.msi` – installs for the current user (no admin rights) to
+  `%LOCALAPPDATA%\Programs\Incident Timer` with a Start menu entry; uninstalling
+  also removes "Start at login". Or the `.zip` with `incident-timer.exe`: put it
+  anywhere and start it.
   SmartScreen may warn on first start (unsigned): "More info" → "Run anyway".
 - **macOS:** `.dmg` with a universal (Apple Silicon + Intel) `Incident Timer.app`;
   drag it to Applications. It's only ad-hoc signed, so Gatekeeper blocks the

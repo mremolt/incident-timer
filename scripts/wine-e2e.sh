@@ -4,6 +4,9 @@
 #     touch the (Wine) registry
 #   - the release .exe: GUI subsystem (no console window), --version,
 #     start at login via the Run key, single-instance lock
+#   - the .msi, if one is given as MSI=<path> or found in dist/release/ (WiX
+#     only runs on Windows: take it from a CI run's incident-timer-windows
+#     artifact): install, files, shortcut, uninstall incl. start at login
 # Not covered: WinRT toasts don't work under Wine (class not registered);
 # notifications are tested with the Notifier fake and by users (TESTING.md).
 #
@@ -77,5 +80,30 @@ status=$?
 set -e
 [[ $status -eq 2 && $second == *"already running"* ]] \
   || fail "second instance: exit $status, output: $second"
+
+msi=${MSI:-}
+if [[ -z $msi ]]; then
+  for f in dist/release/*.msi; do [[ -f $f ]] && msi=$f; done
+fi
+if [[ -n $msi ]]; then
+  echo "==> wine: msi install/uninstall ($msi)"
+  user_dir="$WINEPREFIX/drive_c/users/$USER"
+  app_dir="$user_dir/AppData/Local/Programs/Incident Timer"
+  shortcut="$user_dir/AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Incident Timer.lnk"
+  wine msiexec /i "$(winepath -w "$msi")" /qn || fail "msi install failed"
+  for f in incident-timer.exe LICENSE.txt README.md THIRD-PARTY-NOTICES.html; do
+    [[ -f $app_dir/$f ]] || fail "msi did not install $f"
+  done
+  [[ -f $shortcut ]] || fail "msi did not create the Start menu shortcut"
+  wine "$app_dir/incident-timer.exe" autostart enable >/dev/null
+  wine msiexec /x "$(winepath -w "$msi")" /qn || fail "msi uninstall failed"
+  [[ ! -e $app_dir ]] || fail "uninstall left $app_dir behind"
+  [[ ! -e $shortcut ]] || fail "uninstall left the Start menu shortcut behind"
+  if wine reg query "$RUN_KEY" /v "Incident Timer" >/dev/null 2>&1; then
+    fail "uninstall left the start-at-login Run value behind"
+  fi
+else
+  echo "==> wine: skipping msi checks (no MSI=<path>, nothing in dist/release/)"
+fi
 
 echo "==> wine: all checks passed"

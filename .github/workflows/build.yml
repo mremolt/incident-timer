@@ -69,6 +69,12 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: ${{ matrix.platform == 'linux' && 'cargo-about,cargo-deb,cargo-generate-rpm' || 'cargo-about' }}
+      # WiX v6 for the .msi (v7 needs an EULA acceptance step).
+      - name: Install WiX
+        if: matrix.platform == 'windows'
+        run: |
+          dotnet tool install --global wix --version "6.*"
+          "$env:USERPROFILE\.dotnet\tools" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
       - name: Package
         shell: bash
         run: scripts/package.sh ${{ matrix.platform }}

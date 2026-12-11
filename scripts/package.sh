@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Packages release builds into dist/release/ (run after the release build):
 #   linux    incident-timer-<v>-linux-x86_64.tar.gz, plus .deb/.rpm if cargo-deb/cargo-generate-rpm are installed
-#   windows  incident-timer-<v>-windows-x86_64.zip   (needs target/<msvc>/release/*.exe)
+#   windows  incident-timer-<v>-windows-x86_64.zip, plus .msi if WiX v6 (`wix`) is installed
 #   macos    incident-timer-<v>-macos-universal.dmg  (needs both apple-darwin targets built)
 # Each package contains LICENSE, README.md and THIRD-PARTY-NOTICES.html (cargo-about).
 # Without cargo-about the notices are skipped locally but required in CI.
@@ -48,6 +48,15 @@ case $platform in
     mkdir -p "$stage/$name"
     cp target/x86_64-pc-windows-msvc/release/incident-timer.exe "${docs[@]}" "$stage/$name/"
     (cd "$stage" && 7z a -tzip -bso0 "../../$out/$name.zip" "$name")
+    if command -v wix >/dev/null; then
+      [[ -f $notices ]] || { echo "the .msi needs THIRD-PARTY-NOTICES.html (cargo-about)" >&2; exit 1; }
+      wix build -arch x64 -d "Version=$version" -d "SourceDir=$(cygpath -w "$stage/$name")" \
+        -o "$out/$name.msi" packaging/windows/incident-timer.wxs
+    elif [[ -n ${CI:-} ]]; then
+      echo "WiX (wix) is required in CI" >&2; exit 1
+    else
+      echo "warning: WiX not installed, no .msi" >&2
+    fi
     ;;
   macos)
     name=incident-timer-$version-macos-universal
