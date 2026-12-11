@@ -52,6 +52,7 @@ case $platform in
       [[ -f $notices ]] || { echo "the .msi needs THIRD-PARTY-NOTICES.html (cargo-about)" >&2; exit 1; }
       wix build -arch x64 -d "Version=$version" -d "SourceDir=$(cygpath -w "$stage/$name")" \
         -o "$out/$name.msi" packaging/windows/incident-timer.wxs
+      rm -f "$out/$name.wixpdb" # WiX debug symbols, not for release
     elif [[ -n ${CI:-} ]]; then
       echo "WiX (wix) is required in CI" >&2; exit 1
     else

@@ -59,7 +59,7 @@ by unit tests so far, plus CI once the repo is pushed. See TESTING.md.
 - [ ] App icon for the macOS bundle (`.icns`) and the Windows exe (resource).
 - [x] Windows installer: per-user `.msi` (WiX v6, built in CI; install/uninstall
       tested under Wine with an MSI from CI: `MSI=<path> scripts/wine-e2e.sh`).
-- [ ] First CI build of the `.msi`, then the Wine install test with it.
+- [x] First CI build of the `.msi`; Wine install test passes with it.
 - [ ] Optional: trusted signing – Apple Developer ID + notarization
       ($99/year), Windows certificate (paid; SignPath Foundation is free for
       qualifying open-source projects).

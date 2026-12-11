@@ -96,6 +96,10 @@ if [[ -n $msi ]]; then
   done
   [[ -f $shortcut ]] || fail "msi did not create the Start menu shortcut"
   wine "$app_dir/incident-timer.exe" autostart enable >/dev/null
+  # Must be on (pointing at the installed exe) for the uninstall check to mean anything.
+  value=$(wine reg query "$RUN_KEY" /v "Incident Timer" 2>/dev/null | tr -d '\r' || true)
+  grep -q 'AppData\\Local\\Programs\\Incident Timer\\incident-timer.exe' <<<"$value" \
+    || fail "start at login doesn't point at the installed exe: $value"
   wine msiexec /x "$(winepath -w "$msi")" /qn || fail "msi uninstall failed"
   [[ ! -e $app_dir ]] || fail "uninstall left $app_dir behind"
   [[ ! -e $shortcut ]] || fail "uninstall left the Start menu shortcut behind"
