@@ -9,7 +9,12 @@ machines); tray mode is implemented and tested on Linux/GNOME only.
       `deny.toml`, `scripts/check.sh` (also run by `build.sh`), CI lint job.
 - [x] Fixed all clippy findings; replaced unmaintained chrono with jiff
       (RUSTSEC-2026-0543).
-- [ ] Full code review with the `rust-review` skill, fix approved findings.
+- [x] Full code review with the `rust-review` skill; fixed: 24h interval cap
+      (overflow panic), settings window repairs a broken config, Windows cfg
+      linted in check.sh/CI, clearer multi-line save error, Option<PathBuf>,
+      config permissions kept, settings process reaped.
+- [ ] macOS-only code paths are not linted locally (no macOS std); add a
+      clippy step to the macOS CI job once the repo is pushed.
 
 ## Windows (tray mode)
 - [ ] Tray mode must not open a console window when started via autostart or from
