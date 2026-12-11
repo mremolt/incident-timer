@@ -23,8 +23,10 @@
     </StandardDirectory>
 
     <!-- Per-user components: an HKCU value is the key path, and the folders
-         are removed on uninstall (ICE38/ICE64). -->
-    <Component Id="App" Directory="INSTALLFOLDER">
+         are removed on uninstall (ICE38/ICE64). With files next to a registry
+         key path WiX can't generate the GUID (WIX0230), so it's fixed – keep
+         it as long as this component's files stay in the same place. -->
+    <Component Id="App" Directory="INSTALLFOLDER" Guid="8ED1B4AA-373B-4F20-9A13-136CA4EB0EB8">
       <File Id="Exe" Source="$(var.SourceDir)\incident-timer.exe" KeyPath="no" />
       <File Id="License" Source="$(var.SourceDir)\LICENSE" Name="LICENSE.txt" KeyPath="no" />
       <File Id="Readme" Source="$(var.SourceDir)\README.md" KeyPath="no" />
@@ -51,7 +53,7 @@
     <CustomAction Id="DisableAutostart" FileRef="Exe" ExeCommand="autostart disable"
                   Execute="immediate" Return="ignore" />
     <!-- Start the tray after an interactive install or upgrade. -->
-    <CustomAction Id="LaunchApp" FileRef="Exe" ExeCommand="" Return="asyncNoWait" />
+    <CustomAction Id="LaunchApp" FileRef="Exe" ExeCommand="tray" Return="asyncNoWait" />
     <InstallExecuteSequence>
       <Custom Action="DisableAutostart" Before="RemoveFiles"
               Condition='REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE' />
