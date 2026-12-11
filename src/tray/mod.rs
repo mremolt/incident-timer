@@ -21,14 +21,14 @@ use anyhow::{Context, Result, anyhow};
 use jiff::ZonedDateTime;
 use tao::event::{Event as TaoEvent, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
-use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
 use crate::autostart::{self, SystemAutostart};
 use crate::logfile;
 use crate::notify::SystemNotifier;
 pub use controller::ConfigFile;
-use controller::{AutostartState, Controller, Desktop, MenuAction, Services, TrayView};
+use controller::{Controller, Desktop, MenuAction, Services, TrayView};
 use present::{IconKind, Platform, Presentation};
 
 const ID_START_STOP: &str = "start-stop";
@@ -36,7 +36,6 @@ const ID_CHECKED: &str = "checked";
 const ID_SETTINGS: &str = "settings";
 const ID_OPEN_CONFIG: &str = "open-config";
 const ID_OPEN_LOG: &str = "open-log";
-const ID_AUTOSTART: &str = "autostart";
 const ID_QUIT: &str = "quit";
 
 fn menu_action(id: &str) -> Option<MenuAction> {
@@ -46,7 +45,6 @@ fn menu_action(id: &str) -> Option<MenuAction> {
         ID_SETTINGS => MenuAction::Settings,
         ID_OPEN_CONFIG => MenuAction::OpenConfig,
         ID_OPEN_LOG => MenuAction::OpenLog,
-        ID_AUTOSTART => MenuAction::ToggleAutostart,
         ID_QUIT => MenuAction::Quit,
         _ => return None,
     })
@@ -164,7 +162,6 @@ struct TrayIconView {
     status: MenuItem,
     start_stop: MenuItem,
     checked: MenuItem,
-    autostart: CheckMenuItem,
     /// What is shown now; only changed parts are updated, since each menu
     /// update is a D-Bus round trip on Linux.
     last: Option<Presentation>,
@@ -175,7 +172,6 @@ impl TrayIconView {
         let status = MenuItem::new("", false, None);
         let start_stop = MenuItem::with_id(ID_START_STOP, "Start", true, None);
         let checked = MenuItem::with_id(ID_CHECKED, "I checked – restart countdown", false, None);
-        let autostart = CheckMenuItem::with_id(ID_AUTOSTART, "Start at login", false, false, None);
         let menu = Menu::new();
         menu.append_items(&[
             &status,
@@ -186,7 +182,6 @@ impl TrayIconView {
             &MenuItem::with_id(ID_SETTINGS, "Settings…", true, None),
             &MenuItem::with_id(ID_OPEN_CONFIG, "Open config file", true, None),
             &MenuItem::with_id(ID_OPEN_LOG, "Open log file", true, None),
-            &autostart,
             &PredefinedMenuItem::separator(),
             &MenuItem::with_id(ID_QUIT, "Quit", true, None),
         ])?;
@@ -206,7 +201,6 @@ impl TrayIconView {
             status,
             start_stop,
             checked,
-            autostart,
             last: None,
         })
     }
@@ -239,12 +233,6 @@ impl TrayView for TrayIconView {
             self.checked.set_enabled(p.checked_enabled);
         }
         self.last = Some(p.clone());
-    }
-
-    fn set_autostart(&mut self, state: AutostartState) {
-        self.autostart
-            .set_enabled(state != AutostartState::Unsupported);
-        self.autostart.set_checked(state == AutostartState::On);
     }
 }
 
@@ -364,7 +352,6 @@ mod tests {
             ID_SETTINGS,
             ID_OPEN_CONFIG,
             ID_OPEN_LOG,
-            ID_AUTOSTART,
             ID_QUIT,
         ] {
             assert!(menu_action(id).is_some(), "{id}");

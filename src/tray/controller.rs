@@ -22,21 +22,12 @@ pub enum MenuAction {
     Settings,
     OpenConfig,
     OpenLog,
-    ToggleAutostart,
     Quit,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AutostartState {
-    Unsupported,
-    Off,
-    On,
 }
 
 /// The tray icon and its menu.
 pub trait TrayView {
     fn show(&mut self, p: &Presentation);
-    fn set_autostart(&mut self, state: AutostartState);
 }
 
 /// Opening windows and files.
@@ -122,7 +113,6 @@ pub struct Controller<V, N, A, D> {
     platform: Platform,
     services: Services<V, N, A, D>,
     shown: Option<Presentation>,
-    shown_autostart: Option<AutostartState>,
     /// The config error last shown as a notification (shown once each).
     notified_error: Option<String>,
 }
@@ -142,7 +132,6 @@ impl<V: TrayView, N: Notifier, A: Autostart, D: Desktop> Controller<V, N, A, D> 
             platform,
             services,
             shown: None,
-            shown_autostart: None,
             notified_error: None,
         };
         // Repoint an enabled start-at-login entry whose program is gone
@@ -156,7 +145,6 @@ impl<V: TrayView, N: Notifier, A: Autostart, D: Desktop> Controller<V, N, A, D> 
             logfile::warn(format_args!("{e:#}"));
         }
         c.reload_config(true, now);
-        c.show_autostart();
         c.refresh(now);
         c
     }
@@ -188,20 +176,6 @@ impl<V: TrayView, N: Notifier, A: Autostart, D: Desktop> Controller<V, N, A, D> 
                     self.services.desktop.open_file(log);
                 }
             }
-            MenuAction::ToggleAutostart => {
-                let autostart = &mut self.services.autostart;
-                let result = if autostart.is_enabled() {
-                    autostart.disable()
-                } else {
-                    autostart.enable(self.config.arg())
-                };
-                if let Err(e) = result {
-                    logfile::warn(format_args!("{e:#}"));
-                }
-                // Also resets a check mark the menu toggled on its own.
-                self.shown_autostart = None;
-                self.show_autostart();
-            }
             MenuAction::Quit => return true,
         }
         self.refresh(now);
@@ -212,8 +186,6 @@ impl<V: TrayView, N: Notifier, A: Autostart, D: Desktop> Controller<V, N, A, D> 
     pub fn tick(&mut self, now: &ZonedDateTime) {
         self.services.desktop.tick();
         self.reload_config(false, now);
-        // Changed elsewhere, e.g. in the settings window or Windows Settings.
-        self.show_autostart();
         if let Some(notice) = self.state.tick(now) {
             self.services.notifier.notify(notice);
         }
@@ -238,19 +210,6 @@ impl<V: TrayView, N: Notifier, A: Autostart, D: Desktop> Controller<V, N, A, D> 
         }
         self.state
             .apply_config(loaded.map_err(|(problem, _)| problem), now);
-    }
-
-    fn show_autostart(&mut self) {
-        let autostart = &self.services.autostart;
-        let state = match (autostart.supported(), autostart.is_enabled()) {
-            (false, _) => AutostartState::Unsupported,
-            (true, false) => AutostartState::Off,
-            (true, true) => AutostartState::On,
-        };
-        if self.shown_autostart != Some(state) {
-            self.services.view.set_autostart(state);
-            self.shown_autostart = Some(state);
-        }
     }
 
     /// Updates the tray, but only if something visible changed.
@@ -285,19 +244,15 @@ mod tests {
     use crate::config::Notice;
     use crate::tray::core::tests::at;
     use crate::tray::present::IconKind;
-    use anyhow::{Result, bail};
+    use anyhow::Result;
 
     #[derive(Default)]
     struct FakeView {
         shown: Vec<Presentation>,
-        autostart: Option<AutostartState>,
     }
     impl TrayView for FakeView {
         fn show(&mut self, p: &Presentation) {
             self.shown.push(p.clone());
-        }
-        fn set_autostart(&mut self, state: AutostartState) {
-            self.autostart = Some(state);
         }
     }
 
@@ -314,7 +269,6 @@ mod tests {
         enabled: bool,
         /// The program the entry starts.
         target: Option<PathBuf>,
-        fail: bool,
         /// The `config` argument of every `enable` call.
         enables: Vec<Option<PathBuf>>,
     }
@@ -330,9 +284,6 @@ mod tests {
         }
         fn enable(&mut self, config: Option<&Path>) -> Result<()> {
             self.enables.push(config.map(Path::to_owned));
-            if self.fail {
-                bail!("no permission");
-            }
             self.enabled = true;
             Ok(())
         }
@@ -510,31 +461,6 @@ mod tests {
         assert_eq!(last(&c).status, "Config error – open Settings");
     }
 
-    #[test]
-    fn toggles_autostart() {
-        let f = Fixture::new("autostart", VALID);
-        let mut c = f.controller(Platform::Linux, FakeAutostart::default());
-        assert_eq!(c.services().view.autostart, Some(AutostartState::Off));
-        c.on_menu(MenuAction::ToggleAutostart, &at(9, 0, 0));
-        assert_eq!(c.services().view.autostart, Some(AutostartState::On));
-        // Not given with --config: the entry uses the default location.
-        assert_eq!(c.services().autostart.enables, vec![None]);
-        c.on_menu(MenuAction::ToggleAutostart, &at(9, 0, 0));
-        assert_eq!(c.services().view.autostart, Some(AutostartState::Off));
-    }
-
-    #[test]
-    fn failed_autostart_stays_off() {
-        let f = Fixture::new("autostart-fail", VALID);
-        let failing = FakeAutostart {
-            fail: true,
-            ..FakeAutostart::default()
-        };
-        let mut c = f.controller(Platform::Linux, failing);
-        c.on_menu(MenuAction::ToggleAutostart, &at(9, 0, 0));
-        assert_eq!(c.services().view.autostart, Some(AutostartState::Off));
-    }
-
     fn launch_with(f: &Fixture, autostart: FakeAutostart) -> TestController {
         let services = Services {
             view: FakeView::default(),
@@ -561,7 +487,7 @@ mod tests {
         };
         let c = launch_with(&f, stale);
         assert_eq!(c.services().autostart.enables, vec![Some(f.path())]);
-        assert_eq!(c.services().view.autostart, Some(AutostartState::On));
+        assert!(c.services().autostart.enabled);
     }
 
     #[test]
@@ -625,17 +551,6 @@ mod tests {
         let c = f.controller(Platform::Linux, FakeAutostart::default());
         assert_eq!(config_notices(&c).len(), 0);
         assert_eq!(last(&c).status, "Not configured – open Settings");
-    }
-
-    #[test]
-    fn picks_up_autostart_changed_elsewhere() {
-        let f = Fixture::new("autostart-elsewhere", VALID);
-        let mut c = f.controller(Platform::Linux, FakeAutostart::default());
-        assert_eq!(c.services().view.autostart, Some(AutostartState::Off));
-        // E.g. switched on in the settings window.
-        c.services.autostart.enabled = true;
-        c.tick(&at(9, 0, 1));
-        assert_eq!(c.services().view.autostart, Some(AutostartState::On));
     }
 
     #[test]

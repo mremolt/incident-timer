@@ -44,8 +44,9 @@ Then go through the list for your OS and note anything that doesn't match.
    "Stopped – end time reached".
 8. Menu → **Open config file**: opens `config.toml` in an editor; change the
    interval while running, save: the countdown adjusts within a second.
-9. Menu → **Start at login** on; log out and in (or reboot): the app starts.
-   Then switch it off again and check it doesn't start next time.
+9. Menu → **Settings…** → tick **Start at login**, Save; log out and in (or
+   reboot): the app starts. Then untick it, Save, and check it doesn't start
+   next time.
 10. Menu → **Quit**: the icon disappears.
 
 ### Windows 11
@@ -60,7 +61,7 @@ Then go through the list for your OS and note anything that doesn't match.
   "Reminder" style (stay until dismissed).
 - Start at login: `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` has
   an `Incident Timer` value. Switching it off under Settings → Apps →
-  Startup shows as off in the app's menu too.
+  Startup shows as unticked in the app's settings window too.
 
 ### macOS
 - Install from the `.dmg` (drag to Applications). Gatekeeper: run

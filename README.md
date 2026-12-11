@@ -30,11 +30,13 @@ The menu:
   `%LOCALAPPDATA%\incident-timer\incident-timer.log`, macOS
   `~/Library/Logs/incident-timer.log`). A broken config also shows a
   notification.
-- **Start at login** – also `incident-timer autostart enable|disable|status`.
-  Linux: `~/.config/autostart/incident-timer.desktop`; Windows: `Incident Timer`
-  value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`; macOS:
-  `~/Library/LaunchAgents/incident-timer.tray.plist`.
 - **Quit**
+
+**Start at login** is a checkbox in the settings window (applied on Save), or
+`incident-timer autostart enable|disable|status`. Linux:
+`~/.config/autostart/incident-timer.desktop`; Windows: `Incident Timer` value
+under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`; macOS:
+`~/Library/LaunchAgents/incident-timer.tray.plist`.
 
 Reminders are anchored to the start time (no drift); after suspend/resume
 missed reminders are collapsed into one. At the end time a final reminder
