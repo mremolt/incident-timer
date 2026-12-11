@@ -446,6 +446,31 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// The real plist checker; only a temp file is written.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn launch_agent_plist_passes_plutil() {
+        let (dir, _) = file_autostart("plutil");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("agent.plist");
+        let text = launch_agent_plist(
+            Path::new("/Applications/I&T <x>/incident-timer"),
+            Some(Path::new("/Users/me/c f.toml")),
+        );
+        std::fs::write(&path, text).unwrap();
+        let out = std::process::Command::new("plutil")
+            .arg("-lint")
+            .arg(&path)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn no_directory_means_unsupported() {
         let mut a = FileAutostart {

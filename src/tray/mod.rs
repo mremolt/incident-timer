@@ -62,6 +62,14 @@ pub fn run(config_path: PathBuf, explicit_config: bool) -> Result<()> {
     }
 
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    // macOS: a menu bar app, no Dock icon or app menu.
+    #[cfg(target_os = "macos")]
+    let event_loop = {
+        use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
+        let mut event_loop = event_loop;
+        event_loop.set_activation_policy(ActivationPolicy::Accessory);
+        event_loop
+    };
     let proxy = event_loop.create_proxy();
     MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |e: MenuEvent| {
         let _ = proxy.send_event(UserEvent::Menu(e));

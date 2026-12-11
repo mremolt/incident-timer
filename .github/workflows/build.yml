@@ -37,10 +37,17 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
+          components: clippy
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev
-      - run: cargo test
+      # macOS-only code can't be linted elsewhere (no macOS std on Linux).
+      - name: clippy (macos cfg)
+        if: matrix.target == 'aarch64-apple-darwin'
+        run: cargo clippy --all-targets -- -D warnings
+      # --include-ignored: also the tests that touch real OS state (e.g. a
+      # test value in the Windows Run key); they clean up after themselves.
+      - run: cargo test -- --include-ignored
         if: matrix.target != 'x86_64-apple-darwin'
       - run: cargo build --release --target ${{ matrix.target }}
       - name: Collect binary
