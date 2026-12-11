@@ -314,6 +314,12 @@ impl App {
     }
 
     fn tick(&mut self) {
+        // Reap the settings window process once it has been closed.
+        if let Some(child) = self.settings_window.as_mut()
+            && !matches!(child.try_wait(), Ok(None))
+        {
+            self.settings_window = None;
+        }
         self.reload_config(false);
         let now = ZonedDateTime::now();
         let event = self.timer.as_mut().and_then(|t| t.tick(&now));
