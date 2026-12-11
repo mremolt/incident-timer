@@ -35,7 +35,15 @@ by unit tests so far, plus CI once the repo is pushed. See TESTING.md.
       preselected next time. Decided design:
       - Config: shared notification keys at the top (`title`, `message`,
         `sound`, `persistent`), then one `[[preset]]` table per preset with
-        `name` (unique), `interval`, `end`.
+        `name` (unique), `interval`, `end`; a preset may override any of the
+        shared notification keys (decided 2026-12-11).
+      - Tray menu: presets as check items between "I checked" and
+        "Settings…" (only with two or more presets); Start uses the checked
+        one ("Start (Early)"), the status line names it. Picking another one
+        while running switches right away and restarts the countdown.
+      - Settings window: a table of all presets (name, interval, end, ⚙ for
+        the overrides, ↑/↓ to reorder = menu order, delete), "+ Add preset";
+        renaming = editing the name, the state file follows the rename.
       - Last used preset: by name in a state file (OS state dir, e.g.
         `~/.local/state/incident-timer/state.toml`), not in the config; falls
         back to the first preset if it no longer exists.
@@ -44,8 +52,9 @@ by unit tests so far, plus CI once the repo is pushed. See TESTING.md.
         preset named `Default`; the tray works with old files unchanged, the
         settings window writes the new format on the next save; renaming is
         done in the settings window.
-      - Comment-preserving edits of `[[preset]]` tables: switch config editing
-        from the line-based `set_keys` to the `toml_edit` crate.
+      - Comment-preserving edits of `[[preset]]` tables with the `toml_edit`
+        crate (the shared top-level keys keep the line-based edit, which
+        fills in the template's commented-out lines in place).
 
 ## Windows (tray mode)
 - [x] No console window: the exe uses the GUI subsystem (terminal mode removed);
