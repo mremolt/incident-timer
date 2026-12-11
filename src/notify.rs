@@ -44,3 +44,21 @@ pub fn send(notice: &Notice) -> Result<()> {
         .map(drop)
         .context("failed to show desktop notification")
 }
+
+/// Where the tray sends its reminders; faked in tests.
+pub trait Notifier {
+    fn notify(&mut self, notice: Notice);
+}
+
+/// Native notifications, sent on a background thread so the UI never blocks.
+pub struct SystemNotifier;
+
+impl Notifier for SystemNotifier {
+    fn notify(&mut self, notice: Notice) {
+        std::thread::spawn(move || {
+            if let Err(e) = send(&notice) {
+                eprintln!("warning: {e:#}");
+            }
+        });
+    }
+}

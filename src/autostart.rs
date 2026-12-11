@@ -95,7 +95,33 @@ mod imp {
     }
 }
 
-pub use imp::{disable, enable, is_enabled};
+/// Start-at-login service; faked in tests.
+pub trait Autostart {
+    /// False if this OS has no implementation (the menu item is disabled).
+    fn supported(&self) -> bool;
+    fn is_enabled(&self) -> bool;
+    /// Starts the tray at login, with `--config` if `config` is given.
+    fn enable(&mut self, config: Option<&Path>) -> Result<()>;
+    fn disable(&mut self) -> Result<()>;
+}
+
+/// The current user's real start-at-login entry.
+pub struct SystemAutostart;
+
+impl Autostart for SystemAutostart {
+    fn supported(&self) -> bool {
+        SUPPORTED
+    }
+    fn is_enabled(&self) -> bool {
+        imp::is_enabled()
+    }
+    fn enable(&mut self, config: Option<&Path>) -> Result<()> {
+        imp::enable(config)
+    }
+    fn disable(&mut self) -> Result<()> {
+        imp::disable()
+    }
+}
 
 #[cfg(all(test, unix, not(target_os = "macos")))]
 mod tests {

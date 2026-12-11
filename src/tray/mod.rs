@@ -1,0 +1,334 @@
+//! Top bar / system tray app (the default command).
+//!
+//! The logic lives in `core` (pure state), `present` (per-platform
+//! presentation), `icon` (pixels) and `controller` (services behind traits),
+//! all tested headlessly. This file is the thin, untested layer: the tao
+//! event loop and the real tray icon, menu and settings window process.
+
+mod controller;
+mod core;
+mod icon;
+mod present;
+
+use std::fs::File;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command};
+use std::time::Duration;
+
+use anyhow::{Context, Result, anyhow};
+use jiff::ZonedDateTime;
+use tao::event::{Event as TaoEvent, StartCause};
+use tao::event_loop::{ControlFlow, EventLoopBuilder};
+use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
+
+use crate::autostart::SystemAutostart;
+use crate::notify::SystemNotifier;
+use controller::{AutostartState, ConfigFile, Controller, Desktop, MenuAction, Services, TrayView};
+use present::{IconKind, Platform, Presentation};
+
+const ID_START_STOP: &str = "start-stop";
+const ID_CHECKED: &str = "checked";
+const ID_SETTINGS: &str = "settings";
+const ID_OPEN_CONFIG: &str = "open-config";
+const ID_AUTOSTART: &str = "autostart";
+const ID_QUIT: &str = "quit";
+
+fn menu_action(id: &str) -> Option<MenuAction> {
+    Some(match id {
+        ID_START_STOP => MenuAction::StartStop,
+        ID_CHECKED => MenuAction::Checked,
+        ID_SETTINGS => MenuAction::Settings,
+        ID_OPEN_CONFIG => MenuAction::OpenConfig,
+        ID_AUTOSTART => MenuAction::ToggleAutostart,
+        ID_QUIT => MenuAction::Quit,
+        _ => return None,
+    })
+}
+
+enum UserEvent {
+    Menu(MenuEvent),
+    /// Sent once per second by the ticker thread.
+    Tick,
+}
+
+type App = Controller<TrayIconView, SystemNotifier, SystemAutostart, ProcessDesktop>;
+
+pub fn run(config_path: PathBuf, explicit_config: bool) -> Result<()> {
+    let lock_dir = dirs::runtime_dir().unwrap_or_else(std::env::temp_dir);
+    let _lock = single_instance_lock(&lock_dir)?;
+    if let Err(e) = crate::config::create_if_missing(&config_path) {
+        eprintln!("warning: {e:#}");
+    }
+
+    let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    let proxy = event_loop.create_proxy();
+    MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |e: MenuEvent| {
+        let _ = proxy.send_event(UserEvent::Menu(e));
+    })));
+
+    // tao's `ControlFlow::WaitUntil` doesn't arm a timer on Linux (it blocks
+    // in GTK until some other event arrives), so wake the loop explicitly.
+    let ticker = event_loop.create_proxy();
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(until_next_second());
+            if ticker.send_event(UserEvent::Tick).is_err() {
+                break; // event loop is gone
+            }
+        }
+    });
+
+    let mut app: Option<App> = None;
+    let mut init_error: Option<anyhow::Error> = None;
+
+    event_loop.run(move |event, _target, control_flow| {
+        *control_flow = ControlFlow::Wait;
+        match event {
+            TaoEvent::NewEvents(StartCause::Init) => {
+                let services = TrayIconView::new().map(|view| Services {
+                    view,
+                    notifier: SystemNotifier,
+                    autostart: SystemAutostart,
+                    desktop: ProcessDesktop::default(),
+                });
+                match services {
+                    Ok(services) => {
+                        println!(
+                            "Incident Timer is running in the top bar. Config: {}",
+                            config_path.display()
+                        );
+                        let config = ConfigFile::new(config_path.clone(), explicit_config);
+                        app = Some(Controller::new(
+                            config,
+                            Platform::CURRENT,
+                            services,
+                            &ZonedDateTime::now(),
+                        ));
+                    }
+                    Err(e) => {
+                        init_error = Some(e);
+                        *control_flow = ControlFlow::Exit;
+                    }
+                }
+            }
+            TaoEvent::UserEvent(UserEvent::Tick) => {
+                if let Some(a) = app.as_mut() {
+                    a.tick(&ZonedDateTime::now());
+                }
+            }
+            TaoEvent::UserEvent(UserEvent::Menu(e)) => {
+                if let (Some(a), Some(action)) = (app.as_mut(), menu_action(e.id.as_ref()))
+                    && a.on_menu(action, &ZonedDateTime::now())
+                {
+                    *control_flow = ControlFlow::Exit;
+                }
+            }
+            TaoEvent::LoopDestroyed => {
+                if let Some(e) = init_error.take() {
+                    eprintln!("error: {e:#}");
+                    std::process::exit(2);
+                }
+            }
+            _ => {}
+        }
+    })
+}
+
+/// The real tray icon and menu.
+struct TrayIconView {
+    tray: TrayIcon,
+    status: MenuItem,
+    start_stop: MenuItem,
+    checked: MenuItem,
+    autostart: CheckMenuItem,
+    icon: Option<IconKind>,
+}
+
+impl TrayIconView {
+    fn new() -> Result<Self> {
+        let status = MenuItem::new("", false, None);
+        let start_stop = MenuItem::with_id(ID_START_STOP, "Start", true, None);
+        let checked = MenuItem::with_id(ID_CHECKED, "I checked – restart countdown", false, None);
+        let autostart = CheckMenuItem::with_id(ID_AUTOSTART, "Start at login", false, false, None);
+        let menu = Menu::new();
+        menu.append_items(&[
+            &status,
+            &PredefinedMenuItem::separator(),
+            &start_stop,
+            &checked,
+            &PredefinedMenuItem::separator(),
+            &MenuItem::with_id(ID_SETTINGS, "Settings…", true, None),
+            &MenuItem::with_id(ID_OPEN_CONFIG, "Open config file", true, None),
+            &autostart,
+            &PredefinedMenuItem::separator(),
+            &MenuItem::with_id(ID_QUIT, "Quit", true, None),
+        ])?;
+
+        let builder = with_icon(
+            TrayIconBuilder::new(),
+            make_icon(&IconKind::Glyph { active: false })?,
+        );
+        let tray = builder
+            .with_id("incident-timer")
+            .with_menu(Box::new(menu))
+            .with_tooltip("Incident Timer")
+            .build()
+            .context("cannot create top bar icon (is an AppIndicator/tray host running?)")?;
+        Ok(TrayIconView {
+            tray,
+            status,
+            start_stop,
+            checked,
+            autostart,
+            icon: None,
+        })
+    }
+}
+
+impl TrayView for TrayIconView {
+    fn show(&mut self, p: &Presentation) {
+        if self.icon.as_ref() != Some(&p.icon) {
+            match make_icon(&p.icon) {
+                Ok(icon) => {
+                    if let Err(e) = set_icon(&self.tray, icon) {
+                        eprintln!("warning: cannot set tray icon: {e}");
+                    }
+                    self.icon = Some(p.icon.clone());
+                }
+                Err(e) => eprintln!("warning: {e:#}"),
+            }
+        }
+        self.tray.set_title(p.title.as_deref());
+        let _ = self.tray.set_tooltip(Some(&p.tooltip));
+        self.status.set_text(&p.status);
+        self.start_stop.set_text(p.start_stop);
+        self.checked.set_enabled(p.checked_enabled);
+    }
+
+    fn set_autostart(&mut self, state: AutostartState) {
+        self.autostart
+            .set_enabled(state != AutostartState::Unsupported);
+        self.autostart.set_checked(state == AutostartState::On);
+    }
+}
+
+/// Settings window as a child process (so it doesn't fight the tray's
+/// event loop), and files opened with the OS default app.
+#[derive(Default)]
+struct ProcessDesktop {
+    settings_window: Option<Child>,
+}
+
+impl Desktop for ProcessDesktop {
+    fn open_settings(&mut self, config: &Path) {
+        if let Some(child) = self.settings_window.as_mut()
+            && matches!(child.try_wait(), Ok(None))
+        {
+            return; // already open
+        }
+        let spawned = std::env::current_exe().and_then(|exe| {
+            Command::new(exe)
+                .arg("settings")
+                .arg("--config")
+                .arg(config)
+                .spawn()
+        });
+        match spawned {
+            Ok(child) => self.settings_window = Some(child),
+            Err(e) => eprintln!("warning: cannot open settings window: {e}"),
+        }
+    }
+
+    fn open_file(&mut self, path: &Path) {
+        if let Err(e) = open::that_detached(path) {
+            eprintln!("warning: cannot open {}: {e}", path.display());
+        }
+    }
+
+    fn tick(&mut self) {
+        // Reap the settings window process once it has been closed.
+        if let Some(child) = self.settings_window.as_mut()
+            && !matches!(child.try_wait(), Ok(None))
+        {
+            self.settings_window = None;
+        }
+    }
+}
+
+fn make_icon(kind: &IconKind) -> Result<Icon> {
+    let size = u32::from(icon::SIZE);
+    Icon::from_rgba(icon::render(kind), size, size).map_err(|e| anyhow!("bad icon: {e}"))
+}
+
+// macOS draws the icon as a template image: only its alpha channel counts,
+// tinted to match the menu bar (light or dark).
+#[cfg(target_os = "macos")]
+fn with_icon(builder: TrayIconBuilder, icon: Icon) -> TrayIconBuilder {
+    builder.with_icon_templated(icon)
+}
+#[cfg(target_os = "macos")]
+fn set_icon(tray: &TrayIcon, icon: Icon) -> tray_icon::Result<()> {
+    tray.set_icon_templated(Some(icon))
+}
+#[cfg(not(target_os = "macos"))]
+fn with_icon(builder: TrayIconBuilder, icon: Icon) -> TrayIconBuilder {
+    builder.with_icon(icon)
+}
+#[cfg(not(target_os = "macos"))]
+fn set_icon(tray: &TrayIcon, icon: Icon) -> tray_icon::Result<()> {
+    tray.set_icon(Some(icon))
+}
+
+fn until_next_second() -> Duration {
+    let ms = 1000 - u64::from(jiff::Timestamp::now().subsec_millisecond().unsigned_abs()).min(999);
+    Duration::from_millis(ms)
+}
+
+/// Held for the app's lifetime; a second instance fails to get it.
+fn single_instance_lock(dir: &Path) -> Result<File> {
+    let path = dir.join("incident-timer-tray.lock");
+    // No truncation: on Windows that fails while another process holds the lock.
+    let file = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&path)
+        .with_context(|| format!("cannot create {}", path.display()))?;
+    file.try_lock()
+        .map_err(|_| anyhow!("Incident Timer is already running"))?;
+    Ok(file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn second_instance_is_refused() {
+        let dir =
+            std::env::temp_dir().join(format!("incident-timer-test-{}-lock", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let first = single_instance_lock(&dir).unwrap();
+        let err = single_instance_lock(&dir).unwrap_err();
+        assert!(err.to_string().contains("already running"));
+        drop(first);
+        assert!(single_instance_lock(&dir).is_ok());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn every_menu_id_maps_to_an_action() {
+        for id in [
+            ID_START_STOP,
+            ID_CHECKED,
+            ID_SETTINGS,
+            ID_OPEN_CONFIG,
+            ID_AUTOSTART,
+            ID_QUIT,
+        ] {
+            assert!(menu_action(id).is_some(), "{id}");
+        }
+        assert_eq!(menu_action("status"), None);
+    }
+}

@@ -23,7 +23,7 @@ pub struct FileConfig {
     pub persistent: Option<bool>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notice {
     pub title: String,
     pub message: String,
