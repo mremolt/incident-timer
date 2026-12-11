@@ -55,3 +55,6 @@ lto = true
 codegen-units = 1
 strip = true
 opt-level = "z"
+
+[target."cfg(windows)".dependencies]
+windows-registry = "0.101.0"

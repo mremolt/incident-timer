@@ -22,7 +22,7 @@ use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
-use crate::autostart::SystemAutostart;
+use crate::autostart::{self, SystemAutostart};
 use crate::notify::SystemNotifier;
 use controller::{AutostartState, ConfigFile, Controller, Desktop, MenuAction, Services, TrayView};
 use present::{IconKind, Platform, Presentation};
@@ -89,7 +89,7 @@ pub fn run(config_path: PathBuf, explicit_config: bool) -> Result<()> {
                 let services = TrayIconView::new().map(|view| Services {
                     view,
                     notifier: SystemNotifier,
-                    autostart: SystemAutostart,
+                    autostart: autostart::system(),
                     desktop: ProcessDesktop::default(),
                 });
                 match services {

@@ -1,99 +1,17 @@
-//! Start-at-login integration. Linux: XDG autostart `.desktop` entry.
-//! Windows/macOS: not implemented yet (menu item is disabled there).
+//! Start at login.
+//!
+//! - Linux: XDG autostart entry `~/.config/autostart/incident-timer.desktop`
+//! - macOS: `LaunchAgent` `~/Library/LaunchAgents/incident-timer.tray.plist`
+//! - Windows: value `Incident Timer` under
+//!   `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
+//!
+//! The entry text generators are pure and compiled on every OS, so they're
+//! tested everywhere; so is the file-based backend (Linux, macOS). Only the
+//! registry backend is Windows-only.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use anyhow::Result;
-
-pub const SUPPORTED: bool = cfg!(all(unix, not(target_os = "macos")));
-
-#[cfg(all(unix, not(target_os = "macos")))]
-mod imp {
-    use super::{Path, Result};
-    use anyhow::{Context, anyhow};
-    use std::path::PathBuf;
-
-    fn entry_path() -> Result<PathBuf> {
-        let dir = dirs::config_dir().ok_or_else(|| anyhow!("no config directory"))?;
-        Ok(dir.join("autostart").join("incident-timer.desktop"))
-    }
-
-    pub fn is_enabled() -> bool {
-        entry_path().is_ok_and(|p| p.exists())
-    }
-
-    pub fn enable(config: Option<&Path>) -> Result<()> {
-        let path = entry_path()?;
-        let exe = std::env::current_exe().context("cannot determine executable path")?;
-        let config_arg = config
-            .map(|c| format!(" --config {}", quote(&c.to_string_lossy())))
-            .unwrap_or_default();
-        let exec = format!("{} tray{config_arg}", quote(&exe.to_string_lossy()));
-        let content = format!(
-            "[Desktop Entry]\n\
-             Type=Application\n\
-             Name=Incident Timer\n\
-             Comment=Reminds you to check for new incidents\n\
-             Exec={exec}\n\
-             Icon=alarm-symbolic\n\
-             Terminal=false\n\
-             X-GNOME-Autostart-enabled=true\n"
-        );
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        std::fs::write(&path, content).with_context(|| format!("cannot write {}", path.display()))
-    }
-
-    pub fn disable() -> Result<()> {
-        let path = entry_path()?;
-        match std::fs::remove_file(&path) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                Err(e).with_context(|| format!("cannot remove {}", path.display()))
-            }
-            _ => Ok(()),
-        }
-    }
-
-    /// Quotes an Exec argument per the Desktop Entry spec.
-    pub(super) fn quote(arg: &str) -> String {
-        if !arg.is_empty()
-            && arg
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || "/._-+".contains(c))
-        {
-            return arg.to_owned();
-        }
-        let mut out = String::from("\"");
-        for c in arg.chars() {
-            if matches!(c, '"' | '`' | '$' | '\\') {
-                out.push('\\');
-            }
-            out.push(c);
-        }
-        out.push('"');
-        // `%` must be doubled in Exec values.
-        out.replace('%', "%%")
-    }
-}
-
-#[cfg(not(all(unix, not(target_os = "macos"))))]
-mod imp {
-    use super::{Path, Result};
-    pub fn is_enabled() -> bool {
-        false
-    }
-    pub fn enable(_config: Option<&Path>) -> Result<()> {
-        anyhow::bail!("start at login is not supported on this OS yet")
-    }
-    #[expect(
-        clippy::unnecessary_wraps,
-        reason = "same signature as the Linux implementation"
-    )]
-    pub fn disable() -> Result<()> {
-        Ok(())
-    }
-}
+use anyhow::{Context, Result, anyhow};
 
 /// Start-at-login service; faked in tests.
 pub trait Autostart {
@@ -105,33 +23,437 @@ pub trait Autostart {
     fn disable(&mut self) -> Result<()>;
 }
 
-/// The current user's real start-at-login entry.
-pub struct SystemAutostart;
+/// Entry text generators. Each OS uses one, but all are compiled and tested
+/// everywhere.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "each OS uses only its own entry format")
+)]
+mod entry {
+    use std::path::Path;
 
-impl Autostart for SystemAutostart {
-    fn supported(&self) -> bool {
-        SUPPORTED
+    /// `LaunchAgent` label (and plist file name) on macOS.
+    pub const LAUNCH_AGENT_LABEL: &str = "incident-timer.tray";
+
+    /// Arguments to start the tray: none, unless a config file was given.
+    fn tray_args(config: Option<&Path>) -> Vec<String> {
+        config
+            .map(|c| vec!["--config".to_owned(), c.to_string_lossy().into_owned()])
+            .unwrap_or_default()
     }
-    fn is_enabled(&self) -> bool {
-        imp::is_enabled()
+
+    /// XDG autostart `.desktop` entry.
+    pub fn desktop_entry(exe: &Path, config: Option<&Path>) -> String {
+        let exec = std::iter::once(exe.to_string_lossy().into_owned())
+            .chain(tray_args(config))
+            .map(|a| desktop_exec_quote(&a))
+            .collect::<Vec<_>>()
+            .join(" ");
+        format!(
+            "[Desktop Entry]\n\
+             Type=Application\n\
+             Name=Incident Timer\n\
+             Comment=Reminds you to check for new incidents\n\
+             Exec={exec}\n\
+             Icon=alarm-symbolic\n\
+             Terminal=false\n\
+             X-GNOME-Autostart-enabled=true\n"
+        )
     }
-    fn enable(&mut self, config: Option<&Path>) -> Result<()> {
-        imp::enable(config)
+
+    /// Quotes one `Exec` argument per the Desktop Entry spec. `Exec` is also a
+    /// string value, whose own escaping applies on top: a backslash ends up
+    /// written as four.
+    pub(super) fn desktop_exec_quote(arg: &str) -> String {
+        let plain = !arg.is_empty()
+            && arg
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "/._-+".contains(c));
+        let quoted = if plain {
+            arg.to_owned()
+        } else {
+            let mut out = String::from("\"");
+            for c in arg.chars() {
+                if matches!(c, '"' | '`' | '$' | '\\') {
+                    out.push('\\');
+                }
+                out.push(c);
+            }
+            out.push('"');
+            out
+        };
+        // String-level escaping, then `%` (field codes) doubled.
+        quoted.replace('\\', "\\\\").replace('%', "%%")
     }
-    fn disable(&mut self) -> Result<()> {
-        imp::disable()
+
+    /// macOS `LaunchAgent` plist: runs the tray once at login.
+    pub fn launch_agent_plist(exe: &Path, config: Option<&Path>) -> String {
+        let mut args = String::new();
+        for a in std::iter::once(exe.to_string_lossy().into_owned()).chain(tray_args(config)) {
+            args.push_str("        <string>");
+            args.push_str(&xml_escape(&a));
+            args.push_str("</string>\n");
+        }
+        format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+             <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \
+             \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
+             <plist version=\"1.0\">\n\
+             <dict>\n    \
+                 <key>Label</key>\n    \
+                 <string>{LAUNCH_AGENT_LABEL}</string>\n    \
+                 <key>ProgramArguments</key>\n    \
+                 <array>\n{args}    </array>\n    \
+                 <key>RunAtLoad</key>\n    \
+                 <true/>\n    \
+                 <key>ProcessType</key>\n    \
+                 <string>Interactive</string>\n\
+             </dict>\n\
+             </plist>\n"
+        )
+    }
+
+    fn xml_escape(s: &str) -> String {
+        let mut out = String::with_capacity(s.len());
+        for c in s.chars() {
+            match c {
+                '&' => out.push_str("&amp;"),
+                '<' => out.push_str("&lt;"),
+                '>' => out.push_str("&gt;"),
+                '"' => out.push_str("&quot;"),
+                '\'' => out.push_str("&apos;"),
+                _ => out.push(c),
+            }
+        }
+        out
+    }
+
+    /// Command line for the Windows `Run` key value.
+    pub fn run_key_command(exe: &Path, config: Option<&Path>) -> String {
+        std::iter::once(exe.to_string_lossy().into_owned())
+            .chain(tray_args(config))
+            .map(|a| windows_quote(&a))
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    /// Quotes one argument so `CommandLineToArgvW` (the MSVC C runtime rules)
+    /// reads it back unchanged.
+    pub(super) fn windows_quote(arg: &str) -> String {
+        if !arg.is_empty() && !arg.contains([' ', '\t', '\n', '\x0b', '"']) {
+            return arg.to_owned();
+        }
+        let mut out = String::from("\"");
+        let mut backslashes = 0;
+        for c in arg.chars() {
+            match c {
+                '\\' => backslashes += 1,
+                '"' => {
+                    // Backslashes before a quote are doubled, then the quote escaped.
+                    out.push_str(&"\\".repeat(backslashes * 2 + 1));
+                    out.push('"');
+                    backslashes = 0;
+                }
+                _ => {
+                    out.push_str(&"\\".repeat(backslashes));
+                    out.push(c);
+                    backslashes = 0;
+                }
+            }
+        }
+        // Trailing backslashes are doubled so they don't escape the closing quote.
+        out.push_str(&"\\".repeat(backslashes * 2));
+        out.push('"');
+        out
     }
 }
 
-#[cfg(all(test, unix, not(target_os = "macos")))]
+/// A start-at-login entry that is a file (Linux `.desktop`, macOS plist).
+#[cfg_attr(
+    all(windows, not(test)),
+    expect(dead_code, reason = "Windows uses the registry")
+)]
+pub struct FileAutostart {
+    /// `None` if the OS reports no suitable directory.
+    path: Option<PathBuf>,
+    exe: PathBuf,
+    render: fn(&Path, Option<&Path>) -> String,
+}
+
+#[cfg_attr(
+    all(windows, not(test)),
+    expect(dead_code, reason = "Windows uses the registry")
+)]
+impl FileAutostart {
+    fn path(&self) -> Result<&Path> {
+        self.path
+            .as_deref()
+            .ok_or_else(|| anyhow!("no directory for start-at-login entries"))
+    }
+}
+
+impl Autostart for FileAutostart {
+    fn supported(&self) -> bool {
+        self.path.is_some()
+    }
+
+    fn is_enabled(&self) -> bool {
+        self.path.as_ref().is_some_and(|p| p.exists())
+    }
+
+    fn enable(&mut self, config: Option<&Path>) -> Result<()> {
+        let path = self.path()?;
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)
+                .with_context(|| format!("cannot create {}", dir.display()))?;
+        }
+        std::fs::write(path, (self.render)(&self.exe, config))
+            .with_context(|| format!("cannot write {}", path.display()))
+    }
+
+    fn disable(&mut self) -> Result<()> {
+        let path = self.path()?;
+        match std::fs::remove_file(path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                Err(e).with_context(|| format!("cannot remove {}", path.display()))
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+fn current_exe() -> PathBuf {
+    // Without it, the entry would start whatever `incident-timer` is on PATH.
+    std::env::current_exe().unwrap_or_else(|_| PathBuf::from("incident-timer"))
+}
+
+#[cfg(windows)]
+pub use run_key::RunKey as SystemAutostart;
+
+#[cfg(not(windows))]
+pub type SystemAutostart = FileAutostart;
+
+/// The current user's real start-at-login entry.
+#[cfg(windows)]
+pub fn system() -> SystemAutostart {
+    run_key::RunKey::new("Incident Timer", current_exe())
+}
+
+/// The current user's real start-at-login entry.
+#[cfg(target_os = "macos")]
+pub fn system() -> SystemAutostart {
+    FileAutostart {
+        path: dirs::home_dir().map(|h| {
+            h.join("Library/LaunchAgents")
+                .join(format!("{}.plist", entry::LAUNCH_AGENT_LABEL))
+        }),
+        exe: current_exe(),
+        render: entry::launch_agent_plist,
+    }
+}
+
+/// The current user's real start-at-login entry.
+#[cfg(all(not(windows), not(target_os = "macos")))]
+pub fn system() -> SystemAutostart {
+    FileAutostart {
+        path: dirs::config_dir().map(|d| d.join("autostart").join("incident-timer.desktop")),
+        exe: current_exe(),
+        render: entry::desktop_entry,
+    }
+}
+
+#[cfg(windows)]
+mod run_key {
+    use std::path::{Path, PathBuf};
+
+    use anyhow::{Context, Result};
+    use windows_registry::CURRENT_USER;
+
+    use super::Autostart;
+    use super::entry::run_key_command;
+
+    const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+
+    /// A value under `HKCU\…\Run`.
+    pub struct RunKey {
+        name: String,
+        exe: PathBuf,
+    }
+
+    impl RunKey {
+        pub fn new(name: &str, exe: PathBuf) -> Self {
+            RunKey {
+                name: name.to_owned(),
+                exe,
+            }
+        }
+
+        pub fn value(&self) -> Option<String> {
+            CURRENT_USER
+                .open(RUN_KEY)
+                .and_then(|k| k.get_string(&self.name))
+                .ok()
+        }
+    }
+
+    impl Autostart for RunKey {
+        fn supported(&self) -> bool {
+            true
+        }
+
+        fn is_enabled(&self) -> bool {
+            self.value().is_some()
+        }
+
+        fn enable(&mut self, config: Option<&Path>) -> Result<()> {
+            CURRENT_USER
+                .create(RUN_KEY)
+                .and_then(|k| k.set_string(&self.name, run_key_command(&self.exe, config)))
+                .with_context(|| format!(r"cannot write HKCU\{RUN_KEY}\{}", self.name))
+        }
+
+        fn disable(&mut self) -> Result<()> {
+            if !self.is_enabled() {
+                return Ok(());
+            }
+            CURRENT_USER
+                .create(RUN_KEY)
+                .and_then(|k| k.remove_value(&self.name))
+                .with_context(|| format!(r"cannot remove HKCU\{RUN_KEY}\{}", self.name))
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        /// Touches the real registry (a test-only value, removed again).
+        #[test]
+        #[ignore = "writes to HKCU\\…\\Run; run with --include-ignored"]
+        fn writes_and_removes_the_run_value() {
+            let name = format!("incident-timer-test-{}", std::process::id());
+            let exe = PathBuf::from(r"C:\Program Files\Incident Timer\incident-timer.exe");
+            let mut key = RunKey::new(&name, exe);
+            assert!(!key.is_enabled());
+            key.enable(Some(Path::new(r"C:\cfg dir\config.toml")))
+                .unwrap();
+            assert_eq!(
+                key.value().as_deref(),
+                Some(
+                    r#""C:\Program Files\Incident Timer\incident-timer.exe" --config "C:\cfg dir\config.toml""#
+                )
+            );
+            key.disable().unwrap();
+            assert!(!key.is_enabled());
+            key.disable().unwrap(); // idempotent
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
-    use super::imp::quote;
+    use super::entry::*;
+    use super::*;
 
     #[test]
-    fn quotes_exec_args() {
-        assert_eq!(quote("/usr/bin/incident-timer"), "/usr/bin/incident-timer");
-        assert_eq!(quote("/home/a b/x"), "\"/home/a b/x\"");
-        assert_eq!(quote("/a$b\"c"), "\"/a\\$b\\\"c\"");
-        assert_eq!(quote("/50%"), "\"/50%%\"");
+    fn quotes_desktop_exec_args() {
+        assert_eq!(
+            desktop_exec_quote("/usr/bin/incident-timer"),
+            "/usr/bin/incident-timer"
+        );
+        assert_eq!(desktop_exec_quote("/home/a b/x"), "\"/home/a b/x\"");
+        assert_eq!(desktop_exec_quote("/a$b\"c"), "\"/a\\\\$b\\\\\"c\"");
+        assert_eq!(desktop_exec_quote("/50%"), "\"/50%%\"");
+        // A literal backslash: Exec quoting doubles it, string escaping again.
+        assert_eq!(desktop_exec_quote("/a\\b"), "\"/a\\\\\\\\b\"");
+    }
+
+    #[test]
+    fn desktop_entry_starts_the_tray() {
+        let e = desktop_entry(Path::new("/opt/it/incident-timer"), None);
+        assert!(e.contains("\nExec=/opt/it/incident-timer\n"), "{e}");
+        let e = desktop_entry(
+            Path::new("/opt/it/incident-timer"),
+            Some(Path::new("/home/a b/c.toml")),
+        );
+        assert!(
+            e.contains("\nExec=/opt/it/incident-timer --config \"/home/a b/c.toml\"\n"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn launch_agent_plist_escapes_arguments() {
+        let p = launch_agent_plist(
+            Path::new("/Applications/I&T/incident-timer"),
+            Some(Path::new("/Users/me/<cfg>.toml")),
+        );
+        assert!(p.contains("<string>incident-timer.tray</string>"));
+        assert!(p.contains(
+            "        <string>/Applications/I&amp;T/incident-timer</string>\n        \
+             <string>--config</string>\n        \
+             <string>/Users/me/&lt;cfg&gt;.toml</string>\n"
+        ));
+        assert!(p.contains("<key>RunAtLoad</key>\n    <true/>"));
+    }
+
+    #[test]
+    fn quotes_windows_command_lines() {
+        assert_eq!(windows_quote(r"C:\it\it.exe"), r"C:\it\it.exe");
+        assert_eq!(
+            windows_quote(r"C:\Program Files\x"),
+            r#""C:\Program Files\x""#
+        );
+        assert_eq!(windows_quote(""), r#""""#);
+        assert_eq!(windows_quote(r#"a"b"#), r#""a\"b""#);
+        assert_eq!(windows_quote(r#"a\"b"#), r#""a\\\"b""#);
+        // A trailing backslash must not escape the closing quote.
+        assert_eq!(windows_quote(r"C:\my dir\"), r#""C:\my dir\\""#);
+        assert_eq!(
+            run_key_command(Path::new(r"C:\it.exe"), Some(Path::new(r"D:\c f\c.toml"))),
+            r#"C:\it.exe --config "D:\c f\c.toml""#
+        );
+    }
+
+    fn file_autostart(name: &str) -> (PathBuf, FileAutostart) {
+        let dir = std::env::temp_dir().join(format!(
+            "incident-timer-test-{}-autostart-{name}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let a = FileAutostart {
+            path: Some(dir.join("sub").join("entry")),
+            exe: PathBuf::from("/opt/it/incident-timer"),
+            render: desktop_entry,
+        };
+        (dir, a)
+    }
+
+    #[test]
+    fn file_entry_is_written_and_removed() {
+        let (dir, mut a) = file_autostart("file");
+        assert!(a.supported() && !a.is_enabled());
+        a.enable(None).unwrap();
+        assert!(a.is_enabled());
+        let text = std::fs::read_to_string(dir.join("sub").join("entry")).unwrap();
+        assert_eq!(
+            text,
+            desktop_entry(Path::new("/opt/it/incident-timer"), None)
+        );
+        a.disable().unwrap();
+        assert!(!a.is_enabled());
+        a.disable().unwrap(); // idempotent
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn no_directory_means_unsupported() {
+        let mut a = FileAutostart {
+            path: None,
+            exe: PathBuf::from("x"),
+            render: desktop_entry,
+        };
+        assert!(!a.supported() && !a.is_enabled());
+        assert!(a.enable(None).is_err());
     }
 }

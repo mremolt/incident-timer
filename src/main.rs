@@ -16,6 +16,8 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use anyhow::{Context, Result};
+
+use autostart::Autostart;
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 
 /// Lives in the top bar / system tray and periodically reminds you via native
@@ -40,6 +42,18 @@ enum Cmd {
     Settings,
     /// Send one test notification and exit
     Test,
+    /// Start the tray at login (passes --config on if given)
+    Autostart {
+        #[arg(value_enum, default_value_t = AutostartCmd::Status)]
+        action: AutostartCmd,
+    },
+}
+
+#[derive(clap::ValueEnum, Clone, Copy, Debug)]
+enum AutostartCmd {
+    Enable,
+    Disable,
+    Status,
 }
 
 fn main() -> ExitCode {
@@ -74,6 +88,29 @@ fn run() -> Result<()> {
     match cli.command {
         None | Some(Cmd::Tray) => tray::run(require_path(config_path)?, explicit),
         Some(Cmd::Settings) => settings_ui::run(require_path(config_path)?),
+        Some(Cmd::Autostart { action }) => {
+            let mut a = autostart::system();
+            if !a.supported() {
+                anyhow::bail!("start at login is not supported here");
+            }
+            match action {
+                AutostartCmd::Enable => {
+                    // Only an explicit --config is passed on to the entry.
+                    a.enable(config_path.filter(|_| explicit).as_deref())?;
+                }
+                AutostartCmd::Disable => a.disable()?,
+                AutostartCmd::Status => {}
+            }
+            println!(
+                "Start at login: {}",
+                if a.is_enabled() {
+                    "enabled"
+                } else {
+                    "disabled"
+                }
+            );
+            Ok(())
+        }
         Some(Cmd::Test) => {
             let file = match &config_path {
                 Some(p) => config::load(p, explicit)?,
