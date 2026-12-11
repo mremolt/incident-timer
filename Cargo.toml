@@ -59,3 +59,19 @@ opt-level = "z"
 
 [target."cfg(windows)".dependencies]
 windows-registry = "0.101.0"
+
+# `cargo deb --no-build` (scripts/package.sh, CI): Debian/Ubuntu package.
+[package.metadata.deb]
+maintainer = "Marc Remolt"
+copyright = "2026 Marc Remolt"
+license-file = ["LICENSE", "0"]
+extended-description = "Lives in the top bar / system tray and periodically reminds you via native desktop notifications to check for new incidents, until the end of your shift."
+section = "utils"
+# The tray loads libayatana-appindicator at runtime (dlopen), so dpkg-shlibdeps can't see it.
+depends = "$auto, libayatana-appindicator3-1"
+assets = [
+    ["target/release/incident-timer", "usr/bin/", "755"],
+    ["packaging/linux/incident-timer.desktop", "usr/share/applications/", "644"],
+    ["README.md", "usr/share/doc/incident-timer/", "644"],
+    ["target/package/THIRD-PARTY-NOTICES.html", "usr/share/doc/incident-timer/", "644"],
+]

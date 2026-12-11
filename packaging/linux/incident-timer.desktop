@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Incident Timer
+Comment=Reminds you to check for new incidents
+Exec=incident-timer
+Icon=alarm-symbolic
+Terminal=false
+Categories=Utility;

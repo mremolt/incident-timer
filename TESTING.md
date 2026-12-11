@@ -63,8 +63,9 @@ Then go through the list for your OS and note anything that doesn't match.
   Startup, the app's menu still shows it as on (known limitation).
 
 ### macOS
-- Gatekeeper: unsigned download → `xattr -d com.apple.quarantine incident-timer`
-  (or System Settings → Privacy & Security → Open Anyway).
+- Install from the `.dmg` (drag to Applications). Gatekeeper: run
+  `xattr -dr com.apple.quarantine "/Applications/Incident Timer.app"` (or
+  System Settings → Privacy & Security → Open Anyway).
 - The icon follows the menu bar colour (light/dark); the countdown shows
   next to it as text. **No Dock icon** while the tray runs.
 - Notifications probably appear as from **Finder** (the app has no bundle

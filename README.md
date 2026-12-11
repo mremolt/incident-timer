@@ -59,6 +59,23 @@ Where the countdown shows:
 
 See [TESTING.md](TESTING.md) for what is tested where and a manual checklist.
 
+## Install
+
+Download a package from the GitHub releases page:
+
+- **Linux:** `.deb` (Debian/Ubuntu; pulls in GTK 3 and
+  libayatana-appindicator), or the `.tar.gz` with the plain binary (needs
+  those libraries installed; glibc from Ubuntu 22.04 or newer).
+- **Windows:** `.zip` with `incident-timer.exe`; put it anywhere and start it.
+  SmartScreen may warn on first start (unsigned): "More info" → "Run anyway".
+- **macOS:** `.dmg` with a universal (Apple Silicon + Intel) `Incident Timer.app`;
+  drag it to Applications. It's only ad-hoc signed, so Gatekeeper blocks the
+  first start: run `xattr -dr com.apple.quarantine "/Applications/Incident Timer.app"`
+  (or System Settings → Privacy & Security → Open Anyway).
+
+Each package includes `THIRD-PARTY-NOTICES.html` with the licenses of the
+bundled crates and fonts.
+
 ## Build
 
 Requires Rust (stable); on Linux also GTK 3 headers
@@ -67,13 +84,12 @@ Requires Rust (stable); on Linux also GTK 3 headers
 
 - `scripts/build.sh` – Linux binary, plus Windows `.exe` if the mingw cross
   toolchain is installed (Fedora: `dnf install mingw64-gcc rust-std-static-x86_64-pc-windows-gnu`).
-- macOS: `cargo build --release` on a Mac, or use the GitHub Actions workflow
-  (`.github/workflows/build.yml`), which builds Linux, Windows and macOS
-  (arm64 + x86_64) binaries as artifacts.
-
-Binaries are unsigned: macOS Gatekeeper needs `xattr -d com.apple.quarantine <file>`
-(or System Settings → Privacy & Security → Open Anyway), Windows SmartScreen may
-warn on first start.
+- `scripts/package.sh linux|windows|macos` – release packages into
+  `dist/release/` (uses `cargo-about` and `cargo-deb` if installed).
+- CI (`.github/workflows/build.yml`) lints, tests and packages on Linux, Windows
+  and macOS for every push; pushing a tag `vX.Y.Z` that matches the Cargo.toml
+  version publishes the packages as a GitHub release:
+  `git tag v1.0.0 && git push origin v1.0.0`.
 
 ## License
 
