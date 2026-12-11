@@ -24,7 +24,10 @@ The menu:
 - **I checked – restart countdown** – restarts the interval from now.
 - **Settings…** – small window to edit the config file (keeps comments).
 - **Open config file** – opens `config.toml` in your editor.
-- **Start at login** – writes/removes `~/.config/autostart/incident-timer.desktop`.
+- **Start at login** – also `incident-timer autostart enable|disable|status`.
+  Linux: `~/.config/autostart/incident-timer.desktop`; Windows: `Incident Timer`
+  value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`; macOS:
+  `~/Library/LaunchAgents/incident-timer.tray.plist`.
 - **Quit**
 
 Reminders are anchored to the start time (no drift); after suspend/resume
@@ -41,8 +44,20 @@ let them auto-hide):
 | Windows 11 | WinRT toast (shown as from PowerShell) | "Reminder" toast scenario |
 | macOS | `NSUserNotificationCenter` | set the alert style to **Alerts** in System Settings → Notifications |
 
-On GNOME the tray needs the "AppIndicator and KStatusNotifierItem Support"
-extension.
+Where the countdown shows:
+
+- **Linux (GNOME):** as text next to the icon. Needs the "AppIndicator and
+  KStatusNotifierItem Support" extension.
+- **macOS:** as text next to the icon in the menu bar; no Dock icon.
+  Notifications come from the deprecated `NSUserNotificationCenter` and
+  probably appear as from Finder (the binary has no app bundle yet).
+- **Windows:** the tray can't show text, so the icon is a badge with the
+  minutes left (hours as `3h`), details in the tooltip. The exe has no
+  console window; errors at startup (e.g. "already running") appear as a
+  notification. `--help` and other text output only show when redirected,
+  e.g. `incident-timer --help | more`.
+
+See [TESTING.md](TESTING.md) for what is tested where and a manual checklist.
 
 ## Build
 

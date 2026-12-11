@@ -1,0 +1,81 @@
+# Testing
+
+## Automated
+
+| What | Where it runs |
+|---|---|
+| `cargo test`: timer, config, tray logic with fake services, per-OS presentation, icon pixels, start-at-login entry text and files, single-instance lock | every OS |
+| `cargo test -- --include-ignored`: also tests that touch real OS state (a test value in the Windows `Run` key, removed again) | CI, Wine, on request |
+| macOS-only tests (`plutil -lint` on the LaunchAgent plist) | macOS (CI or a Mac) |
+| `scripts/check.sh`: fmt, clippy (Linux + Windows cfg), tests, Wine end-to-end, cargo deny | Linux dev machine |
+| `scripts/wine-e2e.sh`: Windows tests under Wine, GUI subsystem, `--version`, `Run` key via `autostart enable/disable`, single instance | Linux with Wine + mingw |
+| CI (`.github/workflows/build.yml`): lint, clippy on macOS, tests on Linux/Windows/macOS | GitHub Actions |
+
+Not covered automatically: notifications on Windows (WinRT toasts don't run
+under Wine) and macOS, how the tray actually looks, and login behaviour. That's
+what the manual checklist is for.
+
+## Manual checklist (please report results)
+
+If you're on Windows or macOS, please also run this in a checkout and send the
+output:
+
+```
+cargo test -- --include-ignored
+```
+
+(The ignored tests write a test value to the Windows `Run` key and remove it
+again; nothing else of yours is touched.)
+
+Then go through the list for your OS and note anything that doesn't match.
+
+### All OSes
+1. Start the app (double-click or `incident-timer`). No console window, an
+   alarm-clock icon appears in the tray / top bar / menu bar.
+2. Start it a second time: it refuses ("already running"; on Windows as a
+   notification), the first one keeps running.
+3. Menu → **Settings…**: the window opens; set interval `1m`, end time a few
+   minutes from now, Save.
+4. Menu → **Start**: the countdown starts (see per-OS notes for where it shows).
+5. After a minute: a notification appears, **with sound**, and **stays** until
+   dismissed (unless `persistent = false`).
+6. Menu → **I checked**: the countdown restarts from the full interval.
+7. At the end time: "… (last reminder)" notification, timer stops, status
+   "Stopped – end time reached".
+8. Menu → **Open config file**: opens `config.toml` in an editor; change the
+   interval while running, save: the countdown adjusts within a second.
+9. Menu → **Start at login** on; log out and in (or reboot): the app starts.
+   Then switch it off again and check it doesn't start next time.
+10. Menu → **Quit**: the icon disappears.
+
+### Windows 11
+- Countdown: the icon shows the minutes left as a number (blue badge;
+  grey with a clock when stopped). Hover: tooltip "… 13 min left · Next check
+  at …". Readable on a light **and** a dark taskbar?
+- Icons may land in the taskbar overflow (^). Drag it next to the clock.
+- `incident-timer --help | more` in cmd shows the help (the exe has no
+  console of its own).
+- SmartScreen may warn on first start (unsigned): "More info" → "Run anyway".
+- Notifications appear as from "Windows PowerShell"; persistent ones use the
+  "Reminder" style (stay until dismissed).
+- Start at login: `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` has
+  an `Incident Timer` value. If it's switched off under Settings → Apps →
+  Startup, the app's menu still shows it as on (known limitation).
+
+### macOS
+- Gatekeeper: unsigned download → `xattr -d com.apple.quarantine incident-timer`
+  (or System Settings → Privacy & Security → Open Anyway).
+- The icon follows the menu bar colour (light/dark); the countdown shows
+  next to it as text. **No Dock icon** while the tray runs.
+- Notifications probably appear as from **Finder** (the app has no bundle
+  yet). For reminders that stay on screen, set that app's style to **Alerts**
+  in System Settings → Notifications. Please report which app they appear as.
+- Start at login: `~/Library/LaunchAgents/incident-timer.tray.plist`. macOS
+  may show a "Background item added" notice.
+
+### Linux (GNOME)
+- Needs the "AppIndicator and KStatusNotifierItem Support" extension.
+- The countdown shows as text next to the icon.
+- Start at login: `~/.config/autostart/incident-timer.desktop`.
+- Headless checks of a running instance: `scripts/tray-dbus.sh <pid>
+  layout|label|click <id>`.
