@@ -7,7 +7,7 @@
 use std::fs::File;
 use std::path::PathBuf;
 use std::process::{Child, Command};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result, anyhow};
 use chrono::{Local, Timelike};
@@ -30,6 +30,8 @@ const ID_QUIT: &str = "quit";
 
 enum UserEvent {
     Menu(MenuEvent),
+    /// Sent once per second by the ticker thread.
+    Tick,
 }
 
 enum Stopped {
@@ -76,6 +78,18 @@ pub fn run(config_path: PathBuf, explicit_config: bool) -> Result<()> {
         let _ = proxy.send_event(UserEvent::Menu(e));
     })));
 
+    // tao's `ControlFlow::WaitUntil` doesn't arm a timer on Linux (it blocks
+    // in GTK until some other event arrives), so wake the loop explicitly.
+    let ticker = event_loop.create_proxy();
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(until_next_second());
+            if ticker.send_event(UserEvent::Tick).is_err() {
+                break; // event loop is gone
+            }
+        }
+    });
+
     let mut app: Option<App> = None;
     let mut init_error: Option<anyhow::Error> = None;
 
@@ -94,6 +108,7 @@ pub fn run(config_path: PathBuf, explicit_config: bool) -> Result<()> {
                     }
                 }
             }
+            TaoEvent::UserEvent(UserEvent::Tick) => {}
             TaoEvent::UserEvent(UserEvent::Menu(e)) => {
                 if let Some(a) = app.as_mut() {
                     if a.on_menu(e.id.as_ref()) {
@@ -113,7 +128,7 @@ pub fn run(config_path: PathBuf, explicit_config: bool) -> Result<()> {
         }
         if let Some(a) = app.as_mut() {
             a.tick();
-            *control_flow = ControlFlow::WaitUntil(next_second());
+            *control_flow = ControlFlow::Wait;
         }
     })
 }
@@ -341,9 +356,9 @@ fn deliver(notice: Notice) {
     });
 }
 
-fn next_second() -> Instant {
+fn until_next_second() -> Duration {
     let ms = 1000 - u64::from(Local::now().nanosecond() / 1_000_000).min(999);
-    Instant::now() + Duration::from_millis(ms)
+    Duration::from_millis(ms)
 }
 
 fn single_instance_lock() -> Result<File> {
