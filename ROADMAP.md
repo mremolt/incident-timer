@@ -20,6 +20,27 @@ by unit tests so far, plus CI once the repo is pushed. See TESTING.md.
       with service traits (notifier, start at login, desktop, view), tested
       with fakes on every OS.
 
+## Before 1.0.0 (ideas, not designed yet)
+- [ ] Usable defaults: a new config works out of the box (interval 15m, end
+      18:00) instead of "Not configured" on first start.
+- [ ] Several configured timers as **named presets** (decided: no weekly
+      schedule – service hours are neither predictable nor on fixed weekdays).
+      Picked from the tray menu when starting; the last used preset is
+      preselected next time. Decided design:
+      - Config: shared notification keys at the top (`title`, `message`,
+        `sound`, `persistent`), then one `[[preset]]` table per preset with
+        `name` (unique), `interval`, `end`.
+      - Last used preset: by name in a state file (OS state dir, e.g.
+        `~/.local/state/incident-timer/state.toml`), not in the config; falls
+        back to the first preset if it no longer exists.
+      - New configs contain preset `Default` (15m, 18:00) – see above.
+      - Migration: an old file's top-level `interval`/`end` reads as the first
+        preset named `Default`; the tray works with old files unchanged, the
+        settings window writes the new format on the next save; renaming is
+        done in the settings window.
+      - Comment-preserving edits of `[[preset]]` tables: switch config editing
+        from the line-based `set_keys` to the `toml_edit` crate.
+
 ## Windows (tray mode)
 - [x] No console window: the exe uses the GUI subsystem (terminal mode removed);
       fatal errors are shown as a notification.
