@@ -79,13 +79,17 @@ mod imp {
 
 #[cfg(not(all(unix, not(target_os = "macos"))))]
 mod imp {
-    use super::*;
+    use super::{Path, Result};
     pub fn is_enabled() -> bool {
         false
     }
     pub fn enable(_config: Option<&Path>) -> Result<()> {
         anyhow::bail!("start at login is not supported on this OS yet")
     }
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "same signature as the Linux implementation"
+    )]
     pub fn disable() -> Result<()> {
         Ok(())
     }
