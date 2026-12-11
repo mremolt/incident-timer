@@ -60,9 +60,24 @@ fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("error: {e:#}");
+            report_error(&e);
             ExitCode::from(2)
         }
+    }
+}
+
+/// Prints a fatal error. On Windows there's no console (stderr goes
+/// nowhere), so it's also shown as a notification there.
+fn report_error(e: &anyhow::Error) {
+    eprintln!("error: {e:#}");
+    if cfg!(windows) {
+        let notice = config::Notice {
+            title: "Incident Timer".to_owned(),
+            message: format!("{e:#}"),
+            sound: false,
+            persistent: false,
+        };
+        let _ = notify::send(&notice);
     }
 }
 

@@ -126,7 +126,7 @@ pub fn run(config_path: PathBuf, explicit_config: bool) -> Result<()> {
             }
             TaoEvent::LoopDestroyed => {
                 if let Some(e) = init_error.take() {
-                    eprintln!("error: {e:#}");
+                    crate::report_error(&e);
                     std::process::exit(2);
                 }
             }
