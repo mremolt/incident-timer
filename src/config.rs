@@ -43,6 +43,19 @@ pub struct Notice {
     pub persistent: bool,
 }
 
+impl Notice {
+    /// The last reminder, sent at the end time: same text and behaviour as a
+    /// regular reminder, plus a note that the timer has stopped.
+    pub fn final_reminder(&self, end: &str) -> Notice {
+        Notice {
+            title: format!("{} (last reminder)", self.title),
+            message: format!("{}\nEnd time {end} reached, timer stopped.", self.message),
+            sound: self.sound,
+            persistent: self.persistent,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct Settings {
     pub interval: TimeDelta,
@@ -183,6 +196,15 @@ mod tests {
         let cli = Overrides { end: Some("17:00".into()), ..Default::default() };
         let msg = resolve(&cli, &FileConfig::default(), "x").unwrap_err().to_string();
         assert!(msg.contains("interval") && !msg.contains("end time"));
+    }
+
+    #[test]
+    fn final_reminder_keeps_text_and_behaviour() {
+        let n = Notice { title: "T".into(), message: "M".into(), sound: false, persistent: true };
+        let f = n.final_reminder("17:00");
+        assert_eq!(f.title, "T (last reminder)");
+        assert!(f.message.starts_with("M\n") && f.message.contains("17:00"));
+        assert!(!f.sound && f.persistent);
     }
 
     #[test]

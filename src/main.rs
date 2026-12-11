@@ -153,13 +153,11 @@ fn run_timer(s: &config::Settings) -> Result<()> {
         deliver(&s.notice);
     }
 
-    println!("\r[{}] End time reached, stopping.      ", Local::now().format("%H:%M:%S"));
-    deliver(&Notice {
-        title: "Incident Timer stopped".into(),
-        message: format!("End time {} reached. No more reminders.", end_at.format("%H:%M")),
-        sound: s.notice.sound,
-        persistent: false,
-    });
+    println!(
+        "\r[{}] Final reminder (end time reached), stopping.      ",
+        Local::now().format("%H:%M:%S")
+    );
+    deliver(&s.notice.final_reminder(&end_at.format("%H:%M").to_string()));
     Ok(())
 }
 

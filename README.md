@@ -26,7 +26,8 @@ Reminders stay on screen until dismissed by default (`--no-persistent` /
 | macOS | `NSUserNotificationCenter` | set the alert style to **Alerts** in System Settings → Notifications |
 
 Reminders are anchored to the start time (no drift); after suspend/resume
-missed reminders are collapsed into one.
+missed reminders are collapsed into one. At the end time a final reminder
+("… (last reminder)") is always posted, then the tool exits.
 
 ## Build
 
