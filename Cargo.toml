@@ -61,6 +61,12 @@ opt-level = "z"
 [target."cfg(windows)".dependencies]
 windows-registry = "0.101.0"
 
+[dev-dependencies]
+png = "0.18"
+
+[build-dependencies]
+embed-resource = "3.0.12"
+
 # `cargo deb --no-build` (scripts/package.sh, CI): Debian/Ubuntu package.
 [package.metadata.deb]
 maintainer = "Marc Remolt"
@@ -73,6 +79,8 @@ depends = "$auto, libayatana-appindicator3-1"
 assets = [
     ["target/release/incident-timer", "usr/bin/", "755"],
     ["packaging/linux/incident-timer.desktop", "usr/share/applications/", "644"],
+    ["packaging/icons/incident-timer-48.png", "usr/share/icons/hicolor/48x48/apps/incident-timer.png", "644"],
+    ["packaging/icons/incident-timer-256.png", "usr/share/icons/hicolor/256x256/apps/incident-timer.png", "644"],
     ["README.md", "usr/share/doc/incident-timer/", "644"],
     ["target/package/THIRD-PARTY-NOTICES.html", "usr/share/doc/incident-timer/", "644"],
 ]
@@ -84,6 +92,8 @@ auto-req = "auto"
 assets = [
     { source = "target/release/incident-timer", dest = "/usr/bin/incident-timer", mode = "755" },
     { source = "packaging/linux/incident-timer.desktop", dest = "/usr/share/applications/incident-timer.desktop", mode = "644" },
+    { source = "packaging/icons/incident-timer-48.png", dest = "/usr/share/icons/hicolor/48x48/apps/incident-timer.png", mode = "644" },
+    { source = "packaging/icons/incident-timer-256.png", dest = "/usr/share/icons/hicolor/256x256/apps/incident-timer.png", mode = "644" },
     { source = "LICENSE", dest = "/usr/share/licenses/incident-timer/LICENSE", mode = "644", doc = true },
     { source = "README.md", dest = "/usr/share/doc/incident-timer/README.md", mode = "644", doc = true },
     { source = "target/package/THIRD-PARTY-NOTICES.html", dest = "/usr/share/doc/incident-timer/THIRD-PARTY-NOTICES.html", mode = "644", doc = true },

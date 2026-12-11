@@ -8,6 +8,8 @@
     <string>Incident Timer</string>
     <key>CFBundleDisplayName</key>
     <string>Incident Timer</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleExecutable</key>
     <string>incident-timer</string>
     <key>CFBundlePackageType</key>

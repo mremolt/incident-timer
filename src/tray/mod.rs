@@ -8,6 +8,8 @@
 mod controller;
 mod core;
 mod icon;
+#[cfg(test)]
+mod icon_files;
 mod present;
 
 use std::fs::File;

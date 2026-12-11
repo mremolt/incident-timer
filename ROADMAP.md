@@ -82,7 +82,10 @@ by unit tests so far, plus CI once the repo is pushed. See TESTING.md.
 - [x] Pushed to `git@github.com:mremolt/incident-timer.git`; CI green on Linux,
       Windows and macOS incl. all packages. `.rpm` install verified on Fedora
       (Nobara). Superseded runs are cancelled automatically.
-- [ ] App icon for the macOS bundle (`.icns`) and the Windows exe (resource).
+- [x] App icon (blue badge + clock) from the tray renderer: Windows exe
+      resource (+ version info) and MSI, macOS `.icns`, Linux hicolor PNGs in
+      .deb/.rpm. Committed in `packaging/icons/`, kept current by a test
+      (`UPDATE_ICONS=1 cargo test icon_files`).
 - [x] Windows installer: per-user `.msi` (WiX v6, built in CI; install/uninstall
       tested under Wine with an MSI from CI: `MSI=<path> scripts/wine-e2e.sh`).
 - [x] First CI build of the `.msi`; Wine install test passes with it.

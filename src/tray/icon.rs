@@ -1,4 +1,9 @@
-//! Renders tray icons as 32×32 RGBA pixels. Pure, so the pixels are tested.
+//! Renders icons as RGBA pixels: the 32×32 tray icons, and the same design
+//! at any size for the app icon files (`icon_files`). Pure, so the pixels
+//! are tested.
+//!
+//! Shapes are defined in a 32×32 design space; anti-aliasing is one real
+//! pixel wide at every size, so large icons stay sharp.
 
 use super::present::IconKind;
 
@@ -32,26 +37,34 @@ const GAP: u16 = 2;
 
 /// RGBA pixels, row-major, `SIZE`×`SIZE`.
 pub fn render(kind: &IconKind) -> Vec<u8> {
+    render_at(kind, SIZE)
+}
+
+/// RGBA pixels, row-major, `size`×`size`.
+pub fn render_at(kind: &IconKind, size: u16) -> Vec<u8> {
+    // Pixels per design unit.
+    let scale = f32::from(size) / f32::from(SIZE);
     let glyphs: Vec<[u8; 5]> = match kind {
         IconKind::Badge {
             text: Some(text), ..
         } => text.chars().filter_map(glyph_rows).collect(),
         _ => Vec::new(),
     };
-    let mut px = Vec::with_capacity(usize::from(SIZE) * usize::from(SIZE) * 4);
-    for y in 0..SIZE {
-        for x in 0..SIZE {
-            let (fx, fy) = (f32::from(x) + 0.5, f32::from(y) + 0.5);
+    let mut px = Vec::with_capacity(usize::from(size) * usize::from(size) * 4);
+    for y in 0..size {
+        for x in 0..size {
+            // Pixel centre in design units.
+            let (fx, fy) = ((f32::from(x) + 0.5) / scale, (f32::from(y) + 0.5) / scale);
             let rgba = match kind {
                 IconKind::Glyph { active } => {
                     let alpha = if *active { 1.0 } else { 0.55 };
-                    [255, 255, 255, unit_to_u8(clock(fx, fy) * alpha)]
+                    [255, 255, 255, unit_to_u8(clock(fx, fy, scale) * alpha)]
                 }
                 IconKind::Badge { running, text } => {
-                    let bg = rounded_square(fx, fy);
+                    let bg = rounded_square(fx, fy, scale);
                     let fg = match text {
-                        Some(_) => text_coverage(&glyphs, x, y),
-                        None => clock(fx, fy),
+                        Some(_) => text_coverage(&glyphs, design(x, size), design(y, size)),
+                        None => clock(fx, fy, scale),
                     };
                     let fill = if *running { RUNNING } else { STOPPED };
                     let [r, g, b] = fill.map(|c| mix(c, 255, fg));
@@ -64,31 +77,46 @@ pub fn render(kind: &IconKind) -> Vec<u8> {
     px
 }
 
+/// Coverage of a shape whose edge lies at `reach - 0.5` design units from
+/// its centre line, `dist` away from it, with a one-pixel anti-aliased edge.
+/// At scale 1 this is `reach - dist`.
+fn coverage(reach: f32, dist: f32, scale: f32) -> f32 {
+    ((reach - 0.5 - dist) * scale + 0.5).clamp(0.0, 1.0)
+}
+
 /// Coverage (0..=1) of the alarm-clock glyph: ring, hands, bells, legs.
-fn clock(px: f32, py: f32) -> f32 {
+fn clock(px: f32, py: f32, scale: f32) -> f32 {
     let n = f32::from(SIZE);
     let c = n / 2.0;
-    let ring = 2.0 - ((px - c).hypot(py - c + 1.0) - 11.0).abs();
-    let hand_up = 1.6 - seg_dist(px, py, (c, c - 1.0), (c, c - 8.0));
-    let hand_right = 1.6 - seg_dist(px, py, (c, c - 1.0), (c + 5.5, c - 1.0));
-    let bell_l = 1.6 - seg_dist(px, py, (4.0, 7.0), (8.5, 2.5));
-    let bell_r = 1.6 - seg_dist(px, py, (n - 4.0, 7.0), (n - 8.5, 2.5));
-    let leg_l = 1.4 - seg_dist(px, py, (8.0, 27.0), (5.5, 30.0));
-    let leg_r = 1.4 - seg_dist(px, py, (n - 8.0, 27.0), (n - 5.5, 30.0));
-    [ring, hand_up, hand_right, bell_l, bell_r, leg_l, leg_r]
+    let parts = [
+        (2.0, ((px - c).hypot(py - c + 1.0) - 11.0).abs()), // ring
+        (1.6, seg_dist(px, py, (c, c - 1.0), (c, c - 8.0))), // hand up
+        (1.6, seg_dist(px, py, (c, c - 1.0), (c + 5.5, c - 1.0))), // hand right
+        (1.6, seg_dist(px, py, (4.0, 7.0), (8.5, 2.5))),    // bells
+        (1.6, seg_dist(px, py, (n - 4.0, 7.0), (n - 8.5, 2.5))),
+        (1.4, seg_dist(px, py, (8.0, 27.0), (5.5, 30.0))), // legs
+        (1.4, seg_dist(px, py, (n - 8.0, 27.0), (n - 5.5, 30.0))),
+    ];
+    parts
         .into_iter()
+        .map(|(reach, dist)| coverage(reach, dist, scale))
         .fold(0.0f32, f32::max)
-        .clamp(0.0, 1.0)
 }
 
 /// Coverage of a square with rounded corners filling the icon.
-fn rounded_square(px: f32, py: f32) -> f32 {
+fn rounded_square(px: f32, py: f32, scale: f32) -> f32 {
     const RADIUS: f32 = 6.0;
     let half = f32::from(SIZE) / 2.0;
     let inner = half - RADIUS;
     let dx = ((px - half).abs() - inner).max(0.0);
     let dy = ((py - half).abs() - inner).max(0.0);
-    (RADIUS + 0.5 - dx.hypot(dy)).clamp(0.0, 1.0)
+    coverage(RADIUS + 0.5, dx.hypot(dy), scale)
+}
+
+/// The design-space column/row (0..32) of pixel `p` at `size`.
+fn design(p: u16, size: u16) -> u16 {
+    let d = u32::from(p) * u32::from(SIZE) / u32::from(size);
+    u16::try_from(d).unwrap_or(SIZE)
 }
 
 /// 1.0 where pixel (x, y) is inside one of the `glyphs`, centred.
