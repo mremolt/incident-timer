@@ -47,8 +47,13 @@ pub struct Presentation {
     pub icon: IconKind,
     /// Status line at the top of the menu.
     pub status: String,
-    pub start_stop: &'static str,
+    /// "Start", "Start (Early)" with a choice of presets, or "Stop".
+    pub start_stop: String,
     pub checked_enabled: bool,
+    /// Preset check items; empty hides them (fewer than two presets).
+    pub presets: Vec<String>,
+    /// Index of the checked one in `presets`.
+    pub selected_preset: Option<usize>,
 }
 
 /// Windows stores the tooltip in a 128-unit UTF-16 buffer including the
@@ -87,8 +92,14 @@ pub fn present(vm: &ViewModel, platform: Platform) -> Presentation {
         tooltip,
         icon,
         status: vm.status.clone(),
-        start_stop: if running { "Stop" } else { "Start" },
+        start_stop: match vm.selected.and_then(|i| vm.presets.get(i)) {
+            _ if running => "Stop".to_owned(),
+            Some(name) => format!("Start ({name})"),
+            None => "Start".to_owned(),
+        },
         checked_enabled: running,
+        presets: vm.presets.clone(),
+        selected_preset: vm.selected,
     }
 }
 
@@ -137,7 +148,21 @@ mod tests {
         ViewModel {
             remaining: remaining_secs.map(SignedDuration::from_secs),
             status: "Next check at 09:30 · ends 17:00".into(),
+            presets: Vec::new(),
+            selected: None,
         }
+    }
+
+    #[test]
+    fn start_names_the_selected_preset() {
+        let mut v = vm(None);
+        v.presets = vec!["Early".into(), "Late".into()];
+        v.selected = Some(1);
+        let p = present(&v, Platform::Linux);
+        assert_eq!(p.start_stop, "Start (Late)");
+        assert_eq!((p.presets.len(), p.selected_preset), (2, Some(1)));
+        v.remaining = Some(SignedDuration::from_mins(5));
+        assert_eq!(present(&v, Platform::Linux).start_stop, "Stop");
     }
 
     #[test]
@@ -150,12 +175,12 @@ mod tests {
                 "Incident Timer – Next check at 09:30 · ends 17:00"
             );
             assert_eq!(p.icon, IconKind::Glyph { active: true });
-            assert_eq!((p.start_stop, p.checked_enabled), ("Stop", true));
+            assert_eq!((p.start_stop.as_str(), p.checked_enabled), ("Stop", true));
 
             let p = present(&vm(None), platform);
             assert_eq!(p.title, None);
             assert_eq!(p.icon, IconKind::Glyph { active: false });
-            assert_eq!((p.start_stop, p.checked_enabled), ("Start", false));
+            assert_eq!((p.start_stop.as_str(), p.checked_enabled), ("Start", false));
         }
     }
 
@@ -203,6 +228,8 @@ mod tests {
         let long = ViewModel {
             remaining: Some(SignedDuration::from_mins(5)),
             status: "ä".repeat(200),
+            presets: Vec::new(),
+            selected: None,
         };
         let tip = present(&long, Platform::Windows).tooltip;
         assert_eq!(tip.encode_utf16().count(), WINDOWS_TOOLTIP_MAX);

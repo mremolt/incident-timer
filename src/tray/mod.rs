@@ -21,14 +21,14 @@ use anyhow::{Context, Result, anyhow};
 use jiff::ZonedDateTime;
 use tao::event::{Event as TaoEvent, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
-use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
 use crate::autostart::{self, SystemAutostart};
 use crate::logfile;
 use crate::notify::SystemNotifier;
 pub use controller::ConfigFile;
-use controller::{Controller, Desktop, MenuAction, Services, TrayView};
+use controller::{Controller, Desktop, Files, MenuAction, Services, TrayView};
 use present::{IconKind, Platform, Presentation};
 
 const ID_START_STOP: &str = "start-stop";
@@ -37,8 +37,16 @@ const ID_SETTINGS: &str = "settings";
 const ID_OPEN_CONFIG: &str = "open-config";
 const ID_OPEN_LOG: &str = "open-log";
 const ID_QUIT: &str = "quit";
+/// Followed by the preset name.
+const ID_PRESET: &str = "preset:";
+/// Menu position of the first preset item (after status, separator,
+/// Start/Stop, I checked, separator).
+const PRESETS_AT: usize = 5;
 
 fn menu_action(id: &str) -> Option<MenuAction> {
+    if let Some(name) = id.strip_prefix(ID_PRESET) {
+        return Some(MenuAction::SelectPreset(name.to_owned()));
+    }
     Some(match id {
         ID_START_STOP => MenuAction::StartStop,
         ID_CHECKED => MenuAction::Checked,
@@ -61,8 +69,11 @@ type App = Controller<TrayIconView, SystemNotifier, SystemAutostart, ProcessDesk
 pub fn run(config: ConfigFile) -> Result<()> {
     let lock_dir = dirs::runtime_dir().unwrap_or_else(std::env::temp_dir);
     let _lock = single_instance_lock(&lock_dir)?;
-    let log = logfile::default_path();
-    if let Some(log) = &log
+    let files = Files {
+        log: logfile::default_path(),
+        state: crate::state::default_path(),
+    };
+    if let Some(log) = &files.log
         && let Err(e) = logfile::init(log)
     {
         logfile::warn(format_args!("{e:#}"));
@@ -121,7 +132,7 @@ pub fn run(config: ConfigFile) -> Result<()> {
                     Ok(services) => {
                         app = Some(Controller::new(
                             config.clone(),
-                            log.clone(),
+                            files.clone(),
                             Platform::CURRENT,
                             services,
                             &ZonedDateTime::now(),
@@ -159,9 +170,16 @@ pub fn run(config: ConfigFile) -> Result<()> {
 /// The real tray icon and menu.
 struct TrayIconView {
     tray: TrayIcon,
+    menu: Menu,
     status: MenuItem,
     start_stop: MenuItem,
     checked: MenuItem,
+    /// One check item per preset (none with fewer than two), followed by
+    /// `presets_separator`.
+    presets: Vec<CheckMenuItem>,
+    presets_separator: PredefinedMenuItem,
+    /// Re-apply the check marks on the next `show`.
+    resync: bool,
     /// What is shown now; only changed parts are updated, since each menu
     /// update is a D-Bus round trip on Linux.
     last: Option<Presentation>,
@@ -192,17 +210,43 @@ impl TrayIconView {
         );
         let tray = builder
             .with_id("incident-timer")
-            .with_menu(Box::new(menu))
+            .with_menu(Box::new(menu.clone()))
             .with_tooltip("Incident Timer")
             .build()
             .context("cannot create top bar icon (is an AppIndicator/tray host running?)")?;
         Ok(TrayIconView {
             tray,
+            menu,
             status,
             start_stop,
             checked,
+            presets: Vec::new(),
+            presets_separator: PredefinedMenuItem::separator(),
+            resync: false,
             last: None,
         })
+    }
+
+    /// Replaces the preset items (the list changed).
+    fn rebuild_presets(&mut self, names: &[String], selected: Option<usize>) -> Result<()> {
+        if !self.presets.is_empty() {
+            for item in self.presets.drain(..) {
+                self.menu.remove(&item)?;
+            }
+            self.menu.remove(&self.presets_separator)?;
+        }
+        if names.is_empty() {
+            return Ok(());
+        }
+        for (i, name) in names.iter().enumerate() {
+            let id = format!("{ID_PRESET}{name}");
+            let item = CheckMenuItem::with_id(id, menu_text(name), true, selected == Some(i), None);
+            self.menu.insert(&item, PRESETS_AT + i)?;
+            self.presets.push(item);
+        }
+        self.menu
+            .insert(&self.presets_separator, PRESETS_AT + names.len())?;
+        Ok(())
     }
 }
 
@@ -224,15 +268,29 @@ impl TrayView for TrayIconView {
             let _ = self.tray.set_tooltip(Some(&p.tooltip));
         }
         if !same(|a, b| a.status == b.status) {
-            self.status.set_text(&p.status);
+            self.status.set_text(menu_text(&p.status));
         }
         if !same(|a, b| a.start_stop == b.start_stop) {
-            self.start_stop.set_text(p.start_stop);
+            self.start_stop.set_text(menu_text(&p.start_stop));
         }
         if !same(|a, b| a.checked_enabled == b.checked_enabled) {
             self.checked.set_enabled(p.checked_enabled);
         }
+        if !same(|a, b| a.presets == b.presets) {
+            if let Err(e) = self.rebuild_presets(&p.presets, p.selected_preset) {
+                logfile::warn(format_args!("cannot update the preset menu: {e}"));
+            }
+        } else if self.resync || !same(|a, b| a.selected_preset == b.selected_preset) {
+            for (i, item) in self.presets.iter().enumerate() {
+                item.set_checked(p.selected_preset == Some(i));
+            }
+        }
+        self.resync = false;
         self.last = Some(p.clone());
+    }
+
+    fn resync_checks(&mut self) {
+        self.resync = true;
     }
 }
 
@@ -277,6 +335,12 @@ impl Desktop for ProcessDesktop {
             self.settings_window = None;
         }
     }
+}
+
+/// Menu labels treat `&` as a mnemonic marker on every platform (GTK shows
+/// it as `_`); `&&` is a literal `&`, e.g. in a preset name.
+fn menu_text(s: &str) -> String {
+    s.replace('&', "&&")
 }
 
 fn make_icon(kind: &IconKind) -> Result<Icon> {
@@ -345,6 +409,11 @@ mod tests {
     }
 
     #[test]
+    fn menu_text_keeps_ampersands() {
+        assert_eq!(menu_text("Late & night"), "Late && night");
+    }
+
+    #[test]
     fn every_menu_id_maps_to_an_action() {
         for id in [
             ID_START_STOP,
@@ -357,5 +426,9 @@ mod tests {
             assert!(menu_action(id).is_some(), "{id}");
         }
         assert_eq!(menu_action("status"), None);
+        assert_eq!(
+            menu_action("preset:Late: 2"),
+            Some(MenuAction::SelectPreset("Late: 2".into()))
+        );
     }
 }

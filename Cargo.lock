@@ -1753,6 +1753,7 @@ dependencies = [
  "serde",
  "tao",
  "toml",
+ "toml_edit",
  "tray-icon",
  "windows-registry",
  "winit",
@@ -3689,6 +3690,7 @@ dependencies = [
  "indexmap",
  "toml_datetime",
  "toml_parser",
+ "toml_writer",
  "winnow",
 ]
 

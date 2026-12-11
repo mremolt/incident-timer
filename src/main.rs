@@ -7,6 +7,7 @@ mod logfile;
 mod notify;
 mod schedule;
 mod settings_ui;
+mod state;
 mod timer;
 mod tray;
 
@@ -41,7 +42,7 @@ enum Cmd {
     Tray,
     /// Open the settings window
     Settings,
-    /// Send one test notification and exit
+    /// Send one test notification (of the last used preset) and exit
     Test,
     /// Start the tray at login (passes --config on if given)
     Autostart {
@@ -136,8 +137,14 @@ fn run() -> Result<()> {
                 Some(p) => config::load(p, explicit)?,
                 None => config::FileConfig::default(),
             };
+            // The last used preset's notification, else the shared one.
+            let selected = state::default_path().and_then(|p| state::load(&p).preset);
+            let notice = match config::resolve(&file, "") {
+                Ok(settings) => settings.preset(selected.as_deref()).notice.clone(),
+                Err(_) => config::resolve_notice(&file, None),
+            };
             notify::request_permission();
-            notify::send(&config::resolve_notice(&file))?;
+            notify::send(&notice)?;
             println!("Test notification sent.");
             Ok(())
         }

@@ -14,11 +14,14 @@ use crate::autostart::Autostart;
 use crate::config::{self, Notice, Settings};
 use crate::logfile;
 use crate::notify::Notifier;
+use crate::state::{self, State};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MenuAction {
     StartStop,
     Checked,
+    /// A preset check item, by name.
+    SelectPreset(String),
     Settings,
     OpenConfig,
     OpenLog,
@@ -28,6 +31,9 @@ pub enum MenuAction {
 /// The tray icon and its menu.
 pub trait TrayView {
     fn show(&mut self, p: &Presentation);
+    /// A check item toggles itself when clicked: re-apply all check marks
+    /// on the next `show`, even if the selection didn't change.
+    fn resync_checks(&mut self) {}
 }
 
 /// Opening windows and files.
@@ -37,6 +43,14 @@ pub trait Desktop {
     fn open_file(&mut self, path: &Path);
     /// Called every tick, e.g. to reap a closed settings window.
     fn tick(&mut self) {}
+}
+
+/// Files the tray writes besides the config.
+#[derive(Debug, Clone, Default)]
+pub struct Files {
+    pub log: Option<PathBuf>,
+    /// Remembers the last used preset.
+    pub state: Option<PathBuf>,
 }
 
 pub struct Services<V, N, A, D> {
@@ -92,9 +106,7 @@ impl ConfigFile {
         self.mtime = mtime;
         let invalid = |e: anyhow::Error| (ConfigProblem::Invalid, Some(format!("{e:#}")));
         let loaded = match config::load(&self.path, false) {
-            Ok(f) if f.interval.is_none() || f.end.is_none() => {
-                Err((ConfigProblem::Incomplete, None))
-            }
+            Ok(f) if f.is_incomplete() => Err((ConfigProblem::Incomplete, None)),
             Ok(f) => config::resolve(&f, &self.path.display().to_string()).map_err(invalid),
             Err(e) => Err(invalid(e)),
         };
@@ -109,7 +121,7 @@ impl ConfigFile {
 pub struct Controller<V, N, A, D> {
     state: TrayState,
     config: ConfigFile,
-    log: Option<PathBuf>,
+    files: Files,
     platform: Platform,
     services: Services<V, N, A, D>,
     shown: Option<Presentation>,
@@ -120,7 +132,7 @@ pub struct Controller<V, N, A, D> {
 impl<V: TrayView, N: Notifier, A: Autostart, D: Desktop> Controller<V, N, A, D> {
     pub fn new(
         config: ConfigFile,
-        log: Option<PathBuf>,
+        files: Files,
         platform: Platform,
         services: Services<V, N, A, D>,
         now: &ZonedDateTime,
@@ -128,7 +140,7 @@ impl<V: TrayView, N: Notifier, A: Autostart, D: Desktop> Controller<V, N, A, D> 
         let mut c = Controller {
             state: TrayState::new(),
             config,
-            log,
+            files,
             platform,
             services,
             shown: None,
@@ -164,6 +176,17 @@ impl<V: TrayView, N: Notifier, A: Autostart, D: Desktop> Controller<V, N, A, D> 
                 }
             }
             MenuAction::Checked => self.state.checked(now.clone()),
+            MenuAction::SelectPreset(name) => {
+                self.state.select(&name, now);
+                if let Some(path) = &self.files.state {
+                    let saved = State { preset: Some(name) };
+                    if let Err(e) = state::save(path, &saved) {
+                        logfile::warn(format_args!("{e:#}"));
+                    }
+                }
+                self.services.view.resync_checks();
+                self.shown = None;
+            }
             MenuAction::Settings => self.services.desktop.open_settings(&self.config.path),
             MenuAction::OpenConfig => {
                 if let Err(e) = config::create_if_missing(&self.config.path) {
@@ -172,7 +195,7 @@ impl<V: TrayView, N: Notifier, A: Autostart, D: Desktop> Controller<V, N, A, D> 
                 self.services.desktop.open_file(&self.config.path);
             }
             MenuAction::OpenLog => {
-                if let Some(log) = &self.log {
+                if let Some(log) = &self.files.log {
                     self.services.desktop.open_file(log);
                 }
             }
@@ -196,6 +219,11 @@ impl<V: TrayView, N: Notifier, A: Autostart, D: Desktop> Controller<V, N, A, D> 
         let Some(loaded) = self.config.load_if_changed(force) else {
             return;
         };
+        // The settings window updates the state file when it renames the
+        // selected preset, before saving the config.
+        if let Some(path) = &self.files.state {
+            self.state.remember(state::load(path).preset);
+        }
         match &loaded {
             Err((_, Some(message))) => {
                 logfile::warn(message);
@@ -249,10 +277,14 @@ mod tests {
     #[derive(Default)]
     struct FakeView {
         shown: Vec<Presentation>,
+        resyncs: usize,
     }
     impl TrayView for FakeView {
         fn show(&mut self, p: &Presentation) {
             self.shown.push(p.clone());
+        }
+        fn resync_checks(&mut self) {
+            self.resyncs += 1;
         }
     }
 
@@ -332,6 +364,12 @@ mod tests {
         fn path(&self) -> PathBuf {
             self.dir.join("config.toml")
         }
+        fn files(&self) -> Files {
+            Files {
+                log: Some(self.dir.join("incident-timer.log")),
+                state: Some(self.dir.join("state.toml")),
+            }
+        }
         /// Writes the file with an mtime `age` seconds in the future, so a
         /// rewrite within the same clock tick is still seen as a change.
         fn write(&self, content: &str, age: u64) {
@@ -353,7 +391,7 @@ mod tests {
             };
             Controller::new(
                 ConfigFile::default_location(self.path()),
-                Some(self.dir.join("incident-timer.log")),
+                self.files(),
                 platform,
                 services,
                 &at(9, 0, 0),
@@ -391,7 +429,7 @@ mod tests {
         c.on_menu(MenuAction::StartStop, &at(9, 0, 0));
         let p = last(&c);
         assert_eq!(p.title.as_deref(), Some("15:00"));
-        assert_eq!((p.start_stop, p.checked_enabled), ("Stop", true));
+        assert_eq!((p.start_stop.as_str(), p.checked_enabled), ("Stop", true));
 
         c.tick(&at(9, 5, 30));
         assert_eq!(last(&c).title.as_deref(), Some("09:30"));
@@ -470,7 +508,7 @@ mod tests {
         };
         Controller::new(
             ConfigFile::explicit(f.path()),
-            None,
+            Files::default(),
             Platform::Linux,
             services,
             &at(9, 0, 0),
@@ -532,6 +570,67 @@ mod tests {
         f.write("interval = 5m\n", 15);
         c.tick(&at(9, 0, 3));
         assert_eq!(config_notices(&c).len(), 2);
+    }
+
+    const PRESETS: &str = "[[preset]]\nname = \"Early\"\ninterval = \"10m\"\nend = \"14:00\"\n\
+        [[preset]]\nname = \"Late\"\ninterval = \"20m\"\nend = \"22:00\"\n";
+
+    #[test]
+    fn picks_a_preset_and_remembers_it() {
+        let f = Fixture::new("presets", PRESETS);
+        let mut c = f.controller(Platform::Linux, FakeAutostart::default());
+        let p = last(&c);
+        assert_eq!(p.presets, ["Early", "Late"]);
+        assert_eq!(
+            (p.selected_preset, p.start_stop.as_str()),
+            (Some(0), "Start (Early)")
+        );
+
+        c.on_menu(MenuAction::SelectPreset("Late".into()), &at(9, 0, 0));
+        assert_eq!(last(&c).start_stop, "Start (Late)");
+        assert_eq!(c.services().view.resyncs, 1);
+        assert_eq!(
+            state::load(&f.dir.join("state.toml")).preset.as_deref(),
+            Some("Late")
+        );
+
+        // Clicking the checked item again still re-applies the check marks.
+        let shown = c.services().view.shown.len();
+        c.on_menu(MenuAction::SelectPreset("Late".into()), &at(9, 0, 0));
+        assert_eq!(c.services().view.shown.len(), shown + 1);
+
+        // Preselected on the next launch.
+        let c = f.controller(Platform::Linux, FakeAutostart::default());
+        assert_eq!(last(&c).selected_preset, Some(1));
+    }
+
+    #[test]
+    fn switching_presets_while_running() {
+        let f = Fixture::new("presets-running", PRESETS);
+        let mut c = f.controller(Platform::Linux, FakeAutostart::default());
+        c.on_menu(MenuAction::StartStop, &at(9, 0, 0));
+        assert_eq!(last(&c).title.as_deref(), Some("10:00"));
+        c.on_menu(MenuAction::SelectPreset("Late".into()), &at(9, 5, 0));
+        let p = last(&c);
+        assert_eq!(p.title.as_deref(), Some("20:00"));
+        assert!(p.status.starts_with("Late · "), "{}", p.status);
+    }
+
+    #[test]
+    fn follows_a_rename_from_the_settings_window() {
+        let f = Fixture::new("presets-rename", PRESETS);
+        let mut c = f.controller(Platform::Linux, FakeAutostart::default());
+        c.on_menu(MenuAction::SelectPreset("Late".into()), &at(9, 0, 0));
+        // The settings window renames "Late": state file first, then config.
+        let state = State {
+            preset: Some("Night".into()),
+        };
+        state::save(&f.dir.join("state.toml"), &state).unwrap();
+        f.write(&PRESETS.replace("Late", "Night"), 5);
+        c.tick(&at(9, 0, 1));
+        let p = last(&c);
+        assert_eq!(p.presets, ["Early", "Night"]);
+        assert_eq!(p.selected_preset, Some(1));
     }
 
     #[test]
