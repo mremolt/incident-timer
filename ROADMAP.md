@@ -34,14 +34,15 @@ by unit tests so far, plus CI once the repo is pushed. See TESTING.md.
       (`StartupApproved\Run`) still shows as on in the menu.
 
 ## macOS
-- [ ] Build via GitHub Actions (push repo first) or on a Mac; test on current
-      macOS with the TESTING.md checklist.
+- [x] Built and tested (unit tests, clippy, `plutil`) by GitHub Actions; packaged
+      as a universal `.app` in a `.dmg`.
+- [ ] Test on a real Mac with the TESTING.md checklist (needs a Mac user).
 - [x] Countdown as menu bar title; icon as template image; no Dock icon
       (accessory activation policy).
 - [x] Start at login: LaunchAgent `~/Library/LaunchAgents/incident-timer.tray.plist`.
 - [ ] Notifications: today notify-rust's deprecated `NSUserNotificationCenter`
-      backend, which borrows Finder's bundle id (to verify). Next step: an
-      `.app` bundle (Info.plist with `LSUIElement`, ad-hoc signed in CI), then
+      backend, which borrows Finder's bundle id (to verify). The `.app` bundle
+      now exists (`io.github.mremolt.incident-timer`, ad-hoc signed); next step:
       notify-rust's `preview-macos-un` feature (`UNUserNotificationCenter`,
       needs the bundle). Can't be tested locally – needs a Mac user.
 - [x] Gatekeeper: `xattr` workaround documented (README, TESTING.md);
@@ -53,9 +54,9 @@ by unit tests so far, plus CI once the repo is pushed. See TESTING.md.
       release for `v*` tags: Linux `.tar.gz`, `.deb`, `.rpm`, Windows `.zip` + `.msi`, macOS
       universal `.app` in a `.dmg` (ad-hoc signed); each with LICENSE and
       THIRD-PARTY-NOTICES.html (cargo-about).
-- [ ] Push to `git@github.com:mremolt/incident-timer.git` and fix whatever the
-      first CI run finds (workflow, cargo-about, cargo-deb, cargo-generate-rpm, macOS
-      packaging have never run).
+- [x] Pushed to `git@github.com:mremolt/incident-timer.git`; CI green on Linux,
+      Windows and macOS incl. all packages. `.rpm` install verified on Fedora
+      (Nobara). Superseded runs are cancelled automatically.
 - [ ] App icon for the macOS bundle (`.icns`) and the Windows exe (resource).
 - [x] Windows installer: per-user `.msi` (WiX v6, built in CI; install/uninstall
       tested under Wine with an MSI from CI: `MSI=<path> scripts/wine-e2e.sh`).
