@@ -146,8 +146,14 @@ pub fn write_keys(path: &Path, entries: &[(&str, Option<toml::Value>)]) -> Resul
             path.display()
         )
     })?;
+    // Write a temp file and rename it over the original, so a crash can't
+    // leave a half-written config. Keep the original's permissions.
+    let permissions = std::fs::metadata(path)
+        .with_context(|| format!("cannot read config file {}", path.display()))?
+        .permissions();
     let tmp = path.with_extension("toml.tmp");
     std::fs::write(&tmp, updated)
+        .and_then(|()| std::fs::set_permissions(&tmp, permissions))
         .and_then(|()| std::fs::rename(&tmp, path))
         .with_context(|| format!("cannot write config file {}", path.display()))
 }
@@ -432,6 +438,20 @@ mod tests {
             write_keys(&path, &[("message", Some(toml::Value::String("x".into())))]).unwrap_err();
         assert!(format!("{err:#}").contains("text editor"), "{err:#}");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_keys_keeps_file_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = test_dir("perms");
+        let path = dir.join("config.toml");
+        std::fs::write(&path, "interval = \"5m\"\n").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        write_keys(&path, &[("end", Some(toml::Value::String("17:00".into())))]).unwrap();
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
