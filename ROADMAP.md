@@ -3,10 +3,13 @@
 Status: terminal mode works on Linux/Windows/macOS (Windows/macOS untested on real
 machines); tray mode is implemented and tested on Linux/GNOME only.
 
-## Next: code quality pass
-- Install clippy + rustfmt (Fedora: `dnf install clippy rustfmt`), add lint config
-  (`[lints]` in Cargo.toml, `rustfmt.toml`), consider cargo-deny / cargo-audit.
-- Run the tools, fix findings, then a full code review with Rust best-practice skills.
+## Code quality pass
+- [x] Vendored Rust skills in `.claude/skills` (BeautifulRust, Apollo; MIT).
+- [x] Lint config (`[lints]` in Cargo.toml, `clippy.toml`, `rustfmt.toml`),
+      `deny.toml`, `scripts/check.sh` (also run by `build.sh`), CI lint job.
+- [x] Fixed all clippy findings; replaced unmaintained chrono with jiff
+      (RUSTSEC-2026-0543).
+- [ ] Full code review with the `rust-review` skill, fix approved findings.
 
 ## Windows (tray mode)
 - [ ] Tray mode must not open a console window when started via autostart or from
@@ -28,6 +31,9 @@ machines); tray mode is implemented and tested on Linux/GNOME only.
 - [ ] Gatekeeper: unsigned binary → document `xattr` workaround or sign/notarize.
 
 ## Distribution
+- [ ] Choose a license for the project (none yet; `MIT OR Apache-2.0` is the
+      Rust norm). Binaries embed egui's fonts (OFL-1.1, Ubuntu Font Licence):
+      ship their notices with releases.
 - [ ] Push to a Git remote so the CI workflow runs; publish binaries as release
       artifacts on version tags.
 - [ ] Optional: code signing (Windows, macOS), app bundle / installer.

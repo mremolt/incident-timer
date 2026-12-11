@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use chrono::{NaiveTime, TimeDelta};
+use jiff::{SignedDuration, civil::Time};
 use serde::Deserialize;
 
 use crate::schedule::{parse_duration, parse_time_of_day};
@@ -58,8 +58,8 @@ impl Notice {
 
 #[derive(Debug)]
 pub struct Settings {
-    pub interval: TimeDelta,
-    pub end: NaiveTime,
+    pub interval: SignedDuration,
+    pub end: Time,
     pub notice: Notice,
 }
 
@@ -219,8 +219,8 @@ mod tests {
             ..Default::default()
         };
         let s = resolve(&cli, &f, "x").unwrap();
-        assert_eq!(s.interval, TimeDelta::minutes(10));
-        assert_eq!(s.end, NaiveTime::from_hms_opt(16, 0, 0).unwrap());
+        assert_eq!(s.interval, SignedDuration::from_mins(10));
+        assert_eq!(s.end, jiff::civil::time(16, 0, 0, 0));
         assert_eq!(s.notice.title, "From file");
         assert_eq!(s.notice.message, DEFAULT_MESSAGE);
         assert!(!s.notice.sound);
@@ -234,7 +234,7 @@ mod tests {
             "x",
         )
         .unwrap();
-        assert_eq!(s.interval, TimeDelta::minutes(5));
+        assert_eq!(s.interval, SignedDuration::from_mins(5));
         assert!(s.notice.sound);
         assert!(s.notice.persistent);
     }

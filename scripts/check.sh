@@ -8,7 +8,7 @@ echo "==> fmt";    cargo fmt --check
 echo "==> clippy"; cargo clippy --all-targets --quiet -- -D warnings
 echo "==> test";   cargo test --quiet
 if cargo deny --version >/dev/null 2>&1; then
-  echo "==> deny"; cargo deny check
+  echo "==> deny"; cargo deny --log-level error check
 else
   echo "==> skipping cargo deny (not installed; Fedora: dnf install cargo-deny)"
 fi

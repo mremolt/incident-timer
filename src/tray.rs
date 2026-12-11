@@ -10,7 +10,7 @@ use std::process::{Child, Command};
 use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result, anyhow};
-use chrono::{Local, Timelike};
+use jiff::ZonedDateTime;
 use tao::event::{Event as TaoEvent, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
@@ -51,7 +51,7 @@ struct App {
     explicit_config: bool,
     config_mtime: Option<SystemTime>,
     settings: Result<Settings, String>,
-    timer: Option<Timer<Local>>,
+    timer: Option<Timer>,
     stopped: Stopped,
     tray: TrayIcon,
     items: Items,
@@ -209,7 +209,7 @@ impl App {
             }
             ID_CHECKED => {
                 if let Some(t) = self.timer.as_mut() {
-                    t.restart(Local::now());
+                    t.restart(ZonedDateTime::now());
                 }
             }
             ID_SETTINGS => self.open_settings(),
@@ -241,7 +241,7 @@ impl App {
     fn start(&mut self) {
         self.reload_config(true);
         match &self.settings {
-            Ok(s) => self.timer = Some(Timer::start(Local::now(), s.interval, s.end)),
+            Ok(s) => self.timer = Some(Timer::start(ZonedDateTime::now(), s.interval, s.end)),
             Err(_) => self.open_settings(),
         }
     }
@@ -284,7 +284,7 @@ impl App {
         match loaded {
             Ok(s) => {
                 if let Some(t) = self.timer.as_mut() {
-                    t.reconfigure(&Local::now(), s.interval, s.end);
+                    t.reconfigure(&ZonedDateTime::now(), s.interval, s.end);
                 }
                 self.settings = Ok(s);
             }
@@ -300,7 +300,7 @@ impl App {
 
     fn tick(&mut self) {
         self.reload_config(false);
-        let now = Local::now();
+        let now = ZonedDateTime::now();
         let event = self.timer.as_mut().and_then(|t| t.tick(&now));
         if let (Some(event), Ok(s)) = (event, &self.settings) {
             match event {
@@ -309,7 +309,7 @@ impl App {
                     let end = self
                         .timer
                         .as_ref()
-                        .map(|t| t.end_at().format("%H:%M").to_string());
+                        .map(|t| t.end_at().strftime("%H:%M").to_string());
                     deliver(s.notice.final_reminder(&end.unwrap_or_default()));
                     self.timer = None;
                     self.stopped = Stopped::Finished;
@@ -321,16 +321,16 @@ impl App {
 
     /// Updates label, icon and menu texts from the current state.
     fn refresh(&mut self) {
-        let now = Local::now();
+        let now = ZonedDateTime::now();
         let (label, status) = match (&self.timer, &self.settings) {
             (Some(t), _) => {
                 let status = if t.ends_next() {
-                    format!("Last reminder at {}", t.end_at().format("%H:%M"))
+                    format!("Last reminder at {}", t.end_at().strftime("%H:%M"))
                 } else {
                     format!(
                         "Next check at {} · ends {}",
-                        t.next_event().format("%H:%M"),
-                        t.end_at().format("%H:%M")
+                        t.next_event().strftime("%H:%M"),
+                        t.end_at().strftime("%H:%M")
                     )
                 };
                 (format_countdown(t.remaining(&now)), status)
@@ -383,7 +383,7 @@ fn deliver(notice: Notice) {
 }
 
 fn until_next_second() -> Duration {
-    let ms = 1000 - u64::from(Local::now().nanosecond() / 1_000_000).min(999);
+    let ms = 1000 - u64::from(jiff::Timestamp::now().subsec_millisecond().unsigned_abs()).min(999);
     Duration::from_millis(ms)
 }
 

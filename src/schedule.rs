@@ -1,10 +1,10 @@
 //! Pure time logic: parsing durations / clock times and computing reminder times.
 
 use anyhow::{Result, bail};
-use chrono::{DateTime, Days, NaiveTime, TimeDelta, TimeZone};
+use jiff::{SignedDuration, ZonedDateTime, civil::Date, civil::Time};
 
 /// Parses `90s`, `15m`, `1h30m`, `1h30m15s`, or a bare number (= minutes).
-pub fn parse_duration(input: &str) -> Result<TimeDelta> {
+pub fn parse_duration(input: &str) -> Result<SignedDuration> {
     let s = input.trim().to_ascii_lowercase();
     let invalid = || {
         anyhow::anyhow!(
@@ -53,12 +53,12 @@ pub fn parse_duration(input: &str) -> Result<TimeDelta> {
     if secs <= 0 {
         bail!("duration \"{input}\" must be greater than zero");
     }
-    TimeDelta::try_seconds(secs).ok_or_else(invalid)
+    Ok(SignedDuration::from_secs(secs))
 }
 
 /// Formats a duration compactly, e.g. `1h 30m`, `15m`, `45s`.
-pub fn format_duration(d: TimeDelta) -> String {
-    let total = d.num_seconds();
+pub fn format_duration(d: SignedDuration) -> String {
+    let total = d.as_secs();
     let (h, m, s) = (total / 3600, (total % 3600) / 60, total % 60);
     let parts: Vec<String> = [(h, "h"), (m, "m"), (s, "s")]
         .into_iter()
@@ -73,72 +73,95 @@ pub fn format_duration(d: TimeDelta) -> String {
 }
 
 /// Parses a 24h clock time like `17:00` or `7:30`.
-pub fn parse_time_of_day(input: &str) -> Result<NaiveTime> {
-    NaiveTime::parse_from_str(input.trim(), "%H:%M")
+pub fn parse_time_of_day(input: &str) -> Result<Time> {
+    Time::strptime("%H:%M", input.trim())
         .map_err(|_| anyhow::anyhow!("invalid end time \"{input}\" (use 24h HH:MM, e.g. 17:30)"))
 }
 
 /// The next occurrence of `end` strictly after `now`: today if still ahead,
 /// otherwise tomorrow (so night shifts like 22:00 -> 06:00 work).
-/// If `end` falls into a DST gap, the first valid instant after it is used.
-pub fn resolve_end<Tz: TimeZone>(now: &DateTime<Tz>, end: NaiveTime) -> DateTime<Tz> {
-    let tz = now.timezone();
-    for day_offset in 0..=2 {
-        let date = now.date_naive() + Days::new(day_offset);
-        let mut local = date.and_time(end);
-        // Step forward out of a DST gap (at most a couple of hours).
-        for _ in 0..8 {
-            if let Some(candidate) = tz.from_local_datetime(&local).earliest() {
-                if candidate > *now {
-                    return candidate;
-                }
-                break;
-            }
-            local += TimeDelta::minutes(30);
-        }
+/// DST: an `end` inside a gap is shifted forward by the gap length
+/// (02:30 -> 03:30); inside a fold the earlier instant is used.
+pub fn resolve_end(now: &ZonedDateTime, end: Time) -> ZonedDateTime {
+    let at_end = |date: Date| {
+        date.to_datetime(end)
+            .to_zoned_datetime(now.time_zone().clone())
+            .expect("dates next to today are within jiff's supported range")
+    };
+    let today = at_end(now.date());
+    if today > *now {
+        return today;
     }
-    unreachable!("an end time within the next two days always exists")
+    at_end(
+        now.date()
+            .tomorrow()
+            .expect("dates next to today are within jiff's supported range"),
+    )
 }
 
 /// First reminder time strictly after `now`, on the grid `start + n * interval`.
 /// Anchoring on `start` avoids drift and skips reminders missed during suspend.
-pub fn next_reminder<Tz: TimeZone>(
-    start: &DateTime<Tz>,
-    interval: TimeDelta,
-    now: &DateTime<Tz>,
-) -> DateTime<Tz> {
-    let elapsed = now.clone().signed_duration_since(start.clone());
-    let n = if elapsed < TimeDelta::zero() {
+pub fn next_reminder(
+    start: &ZonedDateTime,
+    interval: SignedDuration,
+    now: &ZonedDateTime,
+) -> ZonedDateTime {
+    let elapsed = now.duration_since(start);
+    let n = if elapsed.is_negative() {
         1
     } else {
-        elapsed.num_milliseconds() / interval.num_milliseconds() + 1
+        elapsed.as_millis() / interval.as_millis() + 1
     };
     let n = i32::try_from(n).unwrap_or(i32::MAX);
-    start.clone() + interval * n
+    start + interval * n
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::Utc;
+    use jiff::civil::{date, time};
+    use jiff::tz::TimeZone;
 
-    fn t(h: u32, m: u32) -> NaiveTime {
-        NaiveTime::from_hms_opt(h, m, 0).unwrap()
+    fn t(h: i8, m: i8) -> Time {
+        time(h, m, 0, 0)
     }
 
-    fn at(h: u32, m: u32, s: u32) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 12, 11, h, m, s).unwrap()
+    fn on(day: i8, h: i8, m: i8, s: i8) -> ZonedDateTime {
+        date(2026, 12, day)
+            .at(h, m, s, 0)
+            .to_zoned_datetime(TimeZone::UTC)
+            .unwrap()
+    }
+
+    fn at(h: i8, m: i8, s: i8) -> ZonedDateTime {
+        on(11, h, m, s)
+    }
+
+    fn berlin(month: i8, day: i8, h: i8, m: i8) -> ZonedDateTime {
+        date(2026, month, day)
+            .at(h, m, 0, 0)
+            .in_tz("Europe/Berlin")
+            .unwrap()
     }
 
     #[test]
     fn parses_durations() {
-        assert_eq!(parse_duration("15m").unwrap(), TimeDelta::minutes(15));
-        assert_eq!(parse_duration("15").unwrap(), TimeDelta::minutes(15));
-        assert_eq!(parse_duration("90s").unwrap(), TimeDelta::seconds(90));
-        assert_eq!(parse_duration("1h30m").unwrap(), TimeDelta::minutes(90));
+        assert_eq!(
+            parse_duration("15m").unwrap(),
+            SignedDuration::from_mins(15)
+        );
+        assert_eq!(parse_duration("15").unwrap(), SignedDuration::from_mins(15));
+        assert_eq!(
+            parse_duration("90s").unwrap(),
+            SignedDuration::from_secs(90)
+        );
+        assert_eq!(
+            parse_duration("1h30m").unwrap(),
+            SignedDuration::from_mins(90)
+        );
         assert_eq!(
             parse_duration(" 1H5M10S ").unwrap(),
-            TimeDelta::seconds(3910)
+            SignedDuration::from_secs(3910)
         );
     }
 
@@ -153,9 +176,9 @@ mod tests {
 
     #[test]
     fn formats_durations() {
-        assert_eq!(format_duration(TimeDelta::minutes(90)), "1h 30m");
-        assert_eq!(format_duration(TimeDelta::minutes(15)), "15m");
-        assert_eq!(format_duration(TimeDelta::seconds(45)), "45s");
+        assert_eq!(format_duration(SignedDuration::from_mins(90)), "1h 30m");
+        assert_eq!(format_duration(SignedDuration::from_mins(15)), "15m");
+        assert_eq!(format_duration(SignedDuration::from_secs(45)), "45s");
     }
 
     #[test]
@@ -175,16 +198,16 @@ mod tests {
     #[test]
     fn end_earlier_means_tomorrow() {
         let end = resolve_end(&at(22, 0, 0), t(6, 0));
-        assert_eq!(end, Utc.with_ymd_and_hms(2026, 12, 12, 6, 0, 0).unwrap());
+        assert_eq!(end, on(12, 6, 0, 0));
         // Exactly now also rolls over to tomorrow.
         let end = resolve_end(&at(17, 0, 0), t(17, 0));
-        assert_eq!(end, Utc.with_ymd_and_hms(2026, 12, 12, 17, 0, 0).unwrap());
+        assert_eq!(end, on(12, 17, 0, 0));
     }
 
     #[test]
     fn reminders_follow_grid() {
         let start = at(8, 0, 0);
-        let i = TimeDelta::minutes(15);
+        let i = SignedDuration::from_mins(15);
         assert_eq!(next_reminder(&start, i, &start), at(8, 15, 0));
         assert_eq!(next_reminder(&start, i, &at(8, 14, 59)), at(8, 15, 0));
         assert_eq!(next_reminder(&start, i, &at(8, 15, 0)), at(8, 30, 0));
@@ -192,5 +215,27 @@ mod tests {
         assert_eq!(next_reminder(&start, i, &at(10, 7, 0)), at(10, 15, 0));
         // Clock jumped backwards: still schedule the first slot.
         assert_eq!(next_reminder(&start, i, &at(7, 0, 0)), at(8, 15, 0));
+    }
+
+    #[test]
+    fn end_in_dst_gap_shifts_forward() {
+        // 2026-03-29: Berlin clocks jump 02:00 -> 03:00.
+        let end = resolve_end(&berlin(3, 29, 0, 30), t(2, 30));
+        assert_eq!(end, berlin(3, 29, 3, 30));
+    }
+
+    #[test]
+    fn reminders_keep_real_interval_across_dst() {
+        // 2026-10-25: Berlin clocks fall back 03:00 -> 02:00. The grid is in
+        // elapsed time, so 01:45 + 30 min is the first 02:15 (CEST, +02:00).
+        let start = berlin(10, 25, 1, 45);
+        let i = SignedDuration::from_mins(30);
+        let next = next_reminder(&start, i, &start);
+        assert_eq!(next.duration_since(&start), i);
+        assert_eq!(next.strftime("%H:%M %z").to_string(), "02:15 +0200");
+        let after = next_reminder(&start, i, &next);
+        assert_eq!(after.strftime("%H:%M %z").to_string(), "02:45 +0200");
+        let after = next_reminder(&start, i, &after);
+        assert_eq!(after.strftime("%H:%M %z").to_string(), "02:15 +0100");
     }
 }

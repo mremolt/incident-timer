@@ -15,8 +15,8 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use anyhow::Result;
-use chrono::{DateTime, Local};
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
+use jiff::ZonedDateTime;
 
 use config::{Notice, Overrides};
 use schedule::format_duration;
@@ -158,11 +158,11 @@ fn require_path(p: &std::path::Path) -> Result<PathBuf> {
 }
 
 fn run_timer(s: &config::Settings) {
-    let mut timer = Timer::start(Local::now(), s.interval, s.end);
+    let mut timer = Timer::start(ZonedDateTime::now(), s.interval, s.end);
     println!(
         "Reminding every {} until {}. Press Ctrl+C to stop.",
         format_duration(s.interval),
-        timer.end_at().format("%a %H:%M")
+        timer.end_at().strftime("%a %H:%M")
     );
 
     let mut count = 0u32;
@@ -170,21 +170,21 @@ fn run_timer(s: &config::Settings) {
         if timer.ends_next() {
             print_status(&format!(
                 "Next: end of shift at {}",
-                timer.end_at().format("%H:%M")
+                timer.end_at().strftime("%H:%M")
             ));
         } else {
             print_status(&format!(
                 "Next reminder at {}",
-                timer.next_event().format("%H:%M:%S")
+                timer.next_event().strftime("%H:%M:%S")
             ));
         }
         sleep_until(timer.next_event());
-        match timer.tick(&Local::now()) {
+        match timer.tick(&ZonedDateTime::now()) {
             Some(Event::Reminder) => {
                 count += 1;
                 println!(
                     "\r[{}] Reminder #{count}            ",
-                    Local::now().format("%H:%M:%S")
+                    ZonedDateTime::now().strftime("%H:%M:%S")
                 );
                 deliver(&s.notice);
             }
@@ -195,11 +195,11 @@ fn run_timer(s: &config::Settings) {
 
     println!(
         "\r[{}] Final reminder (end time reached), stopping.      ",
-        Local::now().format("%H:%M:%S")
+        ZonedDateTime::now().strftime("%H:%M:%S")
     );
     deliver(
         &s.notice
-            .final_reminder(&timer.end_at().format("%H:%M").to_string()),
+            .final_reminder(&timer.end_at().strftime("%H:%M").to_string()),
     );
 }
 
@@ -217,11 +217,11 @@ fn print_status(text: &str) {
 
 /// Sleeps in short chunks against the wall clock, so suspend/resume and
 /// clock changes are noticed within a few seconds.
-fn sleep_until(target: &DateTime<Local>) {
+fn sleep_until(target: &ZonedDateTime) {
     const MAX_CHUNK: Duration = Duration::from_secs(5);
     loop {
-        let remaining = target.signed_duration_since(Local::now());
-        let Ok(remaining) = remaining.to_std() else {
+        let remaining = target.duration_since(&ZonedDateTime::now());
+        let Ok(remaining) = Duration::try_from(remaining) else {
             return;
         };
         if remaining.is_zero() {
