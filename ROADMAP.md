@@ -94,7 +94,7 @@ by unit tests so far, plus CI once the repo is pushed. See TESTING.md.
 - [x] Log file (Linux `~/.local/state/incident-timer/`, Windows
       `%LOCALAPPDATA%\incident-timer\`, macOS `~/Library/Logs/`), "Open log
       file" menu entry, and a notification once per distinct config error.
-- [ ] "Start at login" toggle in the settings window too.
+- [x] "Start at login" checkbox in the settings window too (applied on Save).
 - [ ] libayatana-appindicator prints a deprecation warning on start (harmless;
       revisit when tray-icon supports the newer glib variant or ksni).
 - [x] Desktop entry Exec quoting: backslashes in paths are escaped twice.
