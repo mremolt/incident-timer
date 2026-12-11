@@ -1,4 +1,4 @@
-//! Settings resolution: command-line flags override the config file.
+//! The config file: loading, resolving into settings, and editing it in place.
 
 use std::path::{Path, PathBuf};
 
@@ -21,17 +21,6 @@ pub struct FileConfig {
     pub message: Option<String>,
     pub sound: Option<bool>,
     pub persistent: Option<bool>,
-}
-
-/// Values given on the command line.
-#[derive(Debug, Default)]
-pub struct Overrides {
-    pub interval: Option<String>,
-    pub end: Option<String>,
-    pub title: Option<String>,
-    pub message: Option<String>,
-    pub no_sound: bool,
-    pub no_persistent: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -198,31 +187,28 @@ pub fn load(path: &Path, explicit: bool) -> Result<FileConfig> {
     }
 }
 
-pub fn resolve_notice(cli: &Overrides, file: &FileConfig) -> Notice {
+pub fn resolve_notice(file: &FileConfig) -> Notice {
     Notice {
-        title: pick(cli.title.as_deref(), file.title.as_deref())
-            .unwrap_or(DEFAULT_TITLE)
-            .to_owned(),
-        message: pick(cli.message.as_deref(), file.message.as_deref())
+        title: file.title.as_deref().unwrap_or(DEFAULT_TITLE).to_owned(),
+        message: file
+            .message
+            .as_deref()
             .unwrap_or(DEFAULT_MESSAGE)
             .to_owned(),
-        sound: !cli.no_sound && file.sound.unwrap_or(true),
-        persistent: !cli.no_persistent && file.persistent.unwrap_or(true),
+        sound: file.sound.unwrap_or(true),
+        persistent: file.persistent.unwrap_or(true),
     }
 }
 
-pub fn resolve(cli: &Overrides, file: &FileConfig, config_path: &str) -> Result<Settings> {
-    let interval = pick(cli.interval.as_deref(), file.interval.as_deref());
-    let end = pick(cli.end.as_deref(), file.end.as_deref());
-
+pub fn resolve(file: &FileConfig, config_path: &str) -> Result<Settings> {
     let mut missing = Vec::new();
-    if interval.is_none() {
-        missing.push("  - interval: pass --interval 15m, or set  interval = \"15m\"");
+    if file.interval.is_none() {
+        missing.push("  - interval, e.g.  interval = \"15m\"");
     }
-    if end.is_none() {
-        missing.push("  - end time: pass --end 17:00, or set  end = \"17:00\"");
+    if file.end.is_none() {
+        missing.push("  - end time, e.g.  end = \"17:00\"");
     }
-    let (Some(interval), Some(end)) = (interval, end) else {
+    let (Some(interval), Some(end)) = (&file.interval, &file.end) else {
         bail!(
             "required settings missing:\n{}\n(config file: {config_path})",
             missing.join("\n")
@@ -232,13 +218,8 @@ pub fn resolve(cli: &Overrides, file: &FileConfig, config_path: &str) -> Result<
     Ok(Settings {
         interval: parse_duration(interval)?,
         end: parse_time_of_day(end)?,
-        notice: resolve_notice(cli, file),
+        notice: resolve_notice(file),
     })
-}
-
-/// Command-line value if given, else the config file value.
-fn pick<'a>(cli: Option<&'a str>, file: Option<&'a str>) -> Option<&'a str> {
-    cli.or(file)
 }
 
 #[cfg(test)]
@@ -250,62 +231,35 @@ mod tests {
     }
 
     #[test]
-    fn flags_override_file() {
-        let f = file("interval = \"30m\"\nend = \"16:00\"\ntitle = \"From file\"\nsound = true");
-        let cli = Overrides {
-            interval: Some("10m".into()),
-            no_sound: true,
-            ..Default::default()
-        };
-        let s = resolve(&cli, &f, "x").unwrap();
-        assert_eq!(s.interval, SignedDuration::from_mins(10));
-        assert_eq!(s.end, jiff::civil::time(16, 0, 0, 0));
-        assert_eq!(s.notice.title, "From file");
-        assert_eq!(s.notice.message, DEFAULT_MESSAGE);
-        assert!(!s.notice.sound);
-    }
-
-    #[test]
     fn file_alone_is_enough() {
         let s = resolve(
-            &Overrides::default(),
-            &file("interval = \"5m\"\nend = \"06:00\""),
+            &file("interval = \"5m\"\nend = \"06:00\"\ntitle = \"T\""),
             "x",
         )
         .unwrap();
         assert_eq!(s.interval, SignedDuration::from_mins(5));
+        assert_eq!(s.end, jiff::civil::time(6, 0, 0, 0));
+        assert_eq!(s.notice.title, "T");
+        assert_eq!(s.notice.message, DEFAULT_MESSAGE);
         assert!(s.notice.sound);
         assert!(s.notice.persistent);
     }
 
     #[test]
-    fn persistent_can_be_disabled_by_flag_or_file() {
-        let req = "interval = \"5m\"\nend = \"06:00\"";
-        let off = file(&format!("{req}\npersistent = false"));
-        assert!(
-            !resolve(&Overrides::default(), &off, "x")
-                .unwrap()
-                .notice
-                .persistent
-        );
-        let cli = Overrides {
-            no_persistent: true,
-            ..Default::default()
-        };
-        assert!(!resolve(&cli, &file(req), "x").unwrap().notice.persistent);
+    fn sound_and_persistent_can_be_disabled() {
+        let f = file("interval = \"5m\"\nend = \"06:00\"\nsound = false\npersistent = false");
+        let n = resolve(&f, "x").unwrap().notice;
+        assert!(!n.sound && !n.persistent);
     }
 
     #[test]
     fn missing_required_settings_error() {
-        let err = resolve(&Overrides::default(), &FileConfig::default(), "/cfg").unwrap_err();
-        let msg = err.to_string();
+        let msg = resolve(&FileConfig::default(), "/cfg")
+            .unwrap_err()
+            .to_string();
         assert!(msg.contains("interval") && msg.contains("end time") && msg.contains("/cfg"));
 
-        let cli = Overrides {
-            end: Some("17:00".into()),
-            ..Default::default()
-        };
-        let msg = resolve(&cli, &FileConfig::default(), "x")
+        let msg = resolve(&file("end = \"17:00\""), "x")
             .unwrap_err()
             .to_string();
         assert!(msg.contains("interval") && !msg.contains("end time"));
@@ -404,7 +358,7 @@ mod tests {
     fn template_parses_and_requires_interval_and_end() {
         let f: FileConfig = toml::from_str(TEMPLATE).unwrap();
         assert!(f.interval.is_none() && f.end.is_none());
-        assert!(resolve(&Overrides::default(), &f, "x").is_err());
+        assert!(resolve(&f, "x").is_err());
     }
 
     #[test]

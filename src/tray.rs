@@ -17,7 +17,7 @@ use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuIt
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
 use crate::autostart;
-use crate::config::{self, Notice, Overrides, Settings};
+use crate::config::{self, Notice, Settings};
 use crate::notify;
 use crate::timer::{Event, Timer, format_countdown};
 
@@ -286,12 +286,8 @@ impl App {
             Ok(f) if f.interval.is_none() || f.end.is_none() => {
                 Err((ConfigProblem::Incomplete, None))
             }
-            Ok(f) => config::resolve(
-                &Overrides::default(),
-                &f,
-                &self.config_path.display().to_string(),
-            )
-            .map_err(|e| (ConfigProblem::Invalid, Some(e))),
+            Ok(f) => config::resolve(&f, &self.config_path.display().to_string())
+                .map_err(|e| (ConfigProblem::Invalid, Some(e))),
             Err(e) => Err((ConfigProblem::Invalid, Some(e))),
         };
         match loaded {

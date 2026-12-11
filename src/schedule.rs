@@ -64,22 +64,6 @@ pub fn parse_duration(input: &str) -> Result<SignedDuration> {
     Ok(SignedDuration::from_secs(secs))
 }
 
-/// Formats a duration compactly, e.g. `1h 30m`, `15m`, `45s`.
-pub fn format_duration(d: SignedDuration) -> String {
-    let total = d.as_secs();
-    let (h, m, s) = (total / 3600, (total % 3600) / 60, total % 60);
-    let parts: Vec<String> = [(h, "h"), (m, "m"), (s, "s")]
-        .into_iter()
-        .filter(|(v, _)| *v > 0)
-        .map(|(v, u)| format!("{v}{u}"))
-        .collect();
-    if parts.is_empty() {
-        "0s".into()
-    } else {
-        parts.join(" ")
-    }
-}
-
 /// Parses a 24h clock time like `17:00` or `7:30`.
 pub fn parse_time_of_day(input: &str) -> Result<Time> {
     Time::strptime("%H:%M", input.trim())
@@ -196,13 +180,6 @@ mod tests {
         ] {
             assert!(parse_duration(bad).is_err(), "should reject {bad:?}");
         }
-    }
-
-    #[test]
-    fn formats_durations() {
-        assert_eq!(format_duration(SignedDuration::from_mins(90)), "1h 30m");
-        assert_eq!(format_duration(SignedDuration::from_mins(15)), "15m");
-        assert_eq!(format_duration(SignedDuration::from_secs(45)), "45s");
     }
 
     #[test]
