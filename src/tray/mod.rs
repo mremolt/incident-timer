@@ -23,6 +23,7 @@ use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuIt
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
 use crate::autostart::{self, SystemAutostart};
+use crate::logfile;
 use crate::notify::SystemNotifier;
 pub use controller::ConfigFile;
 use controller::{AutostartState, Controller, Desktop, MenuAction, Services, TrayView};
@@ -32,6 +33,7 @@ const ID_START_STOP: &str = "start-stop";
 const ID_CHECKED: &str = "checked";
 const ID_SETTINGS: &str = "settings";
 const ID_OPEN_CONFIG: &str = "open-config";
+const ID_OPEN_LOG: &str = "open-log";
 const ID_AUTOSTART: &str = "autostart";
 const ID_QUIT: &str = "quit";
 
@@ -41,6 +43,7 @@ fn menu_action(id: &str) -> Option<MenuAction> {
         ID_CHECKED => MenuAction::Checked,
         ID_SETTINGS => MenuAction::Settings,
         ID_OPEN_CONFIG => MenuAction::OpenConfig,
+        ID_OPEN_LOG => MenuAction::OpenLog,
         ID_AUTOSTART => MenuAction::ToggleAutostart,
         ID_QUIT => MenuAction::Quit,
         _ => return None,
@@ -58,8 +61,19 @@ type App = Controller<TrayIconView, SystemNotifier, SystemAutostart, ProcessDesk
 pub fn run(config: ConfigFile) -> Result<()> {
     let lock_dir = dirs::runtime_dir().unwrap_or_else(std::env::temp_dir);
     let _lock = single_instance_lock(&lock_dir)?;
+    let log = logfile::default_path();
+    if let Some(log) = &log
+        && let Err(e) = logfile::init(log)
+    {
+        logfile::warn(format_args!("{e:#}"));
+    }
+    logfile::info(format_args!(
+        "Incident Timer {} started, config {}",
+        env!("CARGO_PKG_VERSION"),
+        config.path().display()
+    ));
     if let Err(e) = crate::config::create_if_missing(config.path()) {
-        eprintln!("warning: {e:#}");
+        logfile::warn(format_args!("{e:#}"));
     }
 
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
@@ -103,12 +117,9 @@ pub fn run(config: ConfigFile) -> Result<()> {
                 });
                 match services {
                     Ok(services) => {
-                        println!(
-                            "Incident Timer is running in the top bar. Config: {}",
-                            config.path().display()
-                        );
                         app = Some(Controller::new(
                             config.clone(),
+                            log.clone(),
                             Platform::CURRENT,
                             services,
                             &ZonedDateTime::now(),
@@ -170,6 +181,7 @@ impl TrayIconView {
             &PredefinedMenuItem::separator(),
             &MenuItem::with_id(ID_SETTINGS, "Settings…", true, None),
             &MenuItem::with_id(ID_OPEN_CONFIG, "Open config file", true, None),
+            &MenuItem::with_id(ID_OPEN_LOG, "Open log file", true, None),
             &autostart,
             &PredefinedMenuItem::separator(),
             &MenuItem::with_id(ID_QUIT, "Quit", true, None),
@@ -205,7 +217,7 @@ impl TrayView for TrayIconView {
             && let Err(e) = make_icon(&p.icon)
                 .and_then(|icon| set_icon(&self.tray, icon).context("cannot set tray icon"))
         {
-            eprintln!("warning: {e:#}");
+            logfile::warn(format_args!("{e:#}"));
         }
         if !same(|a, b| a.title == b.title) {
             self.tray.set_title(p.title.as_deref());
@@ -255,13 +267,13 @@ impl Desktop for ProcessDesktop {
         });
         match spawned {
             Ok(child) => self.settings_window = Some(child),
-            Err(e) => eprintln!("warning: cannot open settings window: {e}"),
+            Err(e) => logfile::warn(format_args!("cannot open settings window: {e}")),
         }
     }
 
     fn open_file(&mut self, path: &Path) {
         if let Err(e) = open::that_detached(path) {
-            eprintln!("warning: cannot open {}: {e}", path.display());
+            logfile::warn(format_args!("cannot open {}: {e}", path.display()));
         }
     }
 
@@ -347,6 +359,7 @@ mod tests {
             ID_CHECKED,
             ID_SETTINGS,
             ID_OPEN_CONFIG,
+            ID_OPEN_LOG,
             ID_AUTOSTART,
             ID_QUIT,
         ] {

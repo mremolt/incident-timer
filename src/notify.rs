@@ -57,7 +57,7 @@ impl Notifier for SystemNotifier {
     fn notify(&mut self, notice: Notice) {
         std::thread::spawn(move || {
             if let Err(e) = send(&notice) {
-                eprintln!("warning: {e:#}");
+                crate::logfile::warn(format_args!("{e:#}"));
             }
         });
     }

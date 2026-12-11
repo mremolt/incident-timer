@@ -11,7 +11,8 @@ use jiff::ZonedDateTime;
 use super::core::{ConfigProblem, TrayState};
 use super::present::{Platform, Presentation, present};
 use crate::autostart::Autostart;
-use crate::config::{self, Settings};
+use crate::config::{self, Notice, Settings};
+use crate::logfile;
 use crate::notify::Notifier;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,6 +21,7 @@ pub enum MenuAction {
     Checked,
     Settings,
     OpenConfig,
+    OpenLog,
     ToggleAutostart,
     Quit,
 }
@@ -85,8 +87,11 @@ impl ConfigFile {
     }
 
     /// Loads the file if it changed since the last call (always with
-    /// `force`); `None` if unchanged.
-    fn load_if_changed(&mut self, force: bool) -> Option<Result<Settings, ConfigProblem>> {
+    /// `force`); `None` if unchanged. Errors carry their message, if any.
+    fn load_if_changed(
+        &mut self,
+        force: bool,
+    ) -> Option<Result<Settings, (ConfigProblem, Option<String>)>> {
         let mtime = std::fs::metadata(&self.path)
             .and_then(|m| m.modified())
             .ok();
@@ -94,16 +99,13 @@ impl ConfigFile {
             return None;
         }
         self.mtime = mtime;
+        let invalid = |e: anyhow::Error| (ConfigProblem::Invalid, Some(format!("{e:#}")));
         let loaded = match config::load(&self.path, false) {
-            Ok(f) if f.interval.is_none() || f.end.is_none() => Err(ConfigProblem::Incomplete),
-            Ok(f) => config::resolve(&f, &self.path.display().to_string()).map_err(|e| {
-                eprintln!("warning: {e:#}");
-                ConfigProblem::Invalid
-            }),
-            Err(e) => {
-                eprintln!("warning: {e:#}");
-                Err(ConfigProblem::Invalid)
+            Ok(f) if f.interval.is_none() || f.end.is_none() => {
+                Err((ConfigProblem::Incomplete, None))
             }
+            Ok(f) => config::resolve(&f, &self.path.display().to_string()).map_err(invalid),
+            Err(e) => Err(invalid(e)),
         };
         Some(loaded)
     }
@@ -116,14 +118,19 @@ impl ConfigFile {
 pub struct Controller<V, N, A, D> {
     state: TrayState,
     config: ConfigFile,
+    log: Option<PathBuf>,
     platform: Platform,
     services: Services<V, N, A, D>,
     shown: Option<Presentation>,
+    shown_autostart: Option<AutostartState>,
+    /// The config error last shown as a notification (shown once each).
+    notified_error: Option<String>,
 }
 
 impl<V: TrayView, N: Notifier, A: Autostart, D: Desktop> Controller<V, N, A, D> {
     pub fn new(
         config: ConfigFile,
+        log: Option<PathBuf>,
         platform: Platform,
         services: Services<V, N, A, D>,
         now: &ZonedDateTime,
@@ -131,9 +138,12 @@ impl<V: TrayView, N: Notifier, A: Autostart, D: Desktop> Controller<V, N, A, D> 
         let mut c = Controller {
             state: TrayState::new(),
             config,
+            log,
             platform,
             services,
             shown: None,
+            shown_autostart: None,
+            notified_error: None,
         };
         // Repoint an enabled start-at-login entry whose program is gone
         // (e.g. the binary was moved). An entry for another existing build is
@@ -143,7 +153,7 @@ impl<V: TrayView, N: Notifier, A: Autostart, D: Desktop> Controller<V, N, A, D> 
             && autostart.target().is_none_or(|t| !t.exists())
             && let Err(e) = autostart.enable(c.config.arg())
         {
-            eprintln!("warning: {e:#}");
+            logfile::warn(format_args!("{e:#}"));
         }
         c.reload_config(true, now);
         c.show_autostart();
@@ -169,9 +179,14 @@ impl<V: TrayView, N: Notifier, A: Autostart, D: Desktop> Controller<V, N, A, D> 
             MenuAction::Settings => self.services.desktop.open_settings(&self.config.path),
             MenuAction::OpenConfig => {
                 if let Err(e) = config::create_if_missing(&self.config.path) {
-                    eprintln!("warning: {e:#}");
+                    logfile::warn(format_args!("{e:#}"));
                 }
                 self.services.desktop.open_file(&self.config.path);
+            }
+            MenuAction::OpenLog => {
+                if let Some(log) = &self.log {
+                    self.services.desktop.open_file(log);
+                }
             }
             MenuAction::ToggleAutostart => {
                 let autostart = &mut self.services.autostart;
@@ -181,9 +196,10 @@ impl<V: TrayView, N: Notifier, A: Autostart, D: Desktop> Controller<V, N, A, D> 
                     autostart.enable(self.config.arg())
                 };
                 if let Err(e) = result {
-                    eprintln!("warning: {e:#}");
+                    logfile::warn(format_args!("{e:#}"));
                 }
                 // Also resets a check mark the menu toggled on its own.
+                self.shown_autostart = None;
                 self.show_autostart();
             }
             MenuAction::Quit => return true,
@@ -196,6 +212,8 @@ impl<V: TrayView, N: Notifier, A: Autostart, D: Desktop> Controller<V, N, A, D> 
     pub fn tick(&mut self, now: &ZonedDateTime) {
         self.services.desktop.tick();
         self.reload_config(false, now);
+        // Changed elsewhere, e.g. in the settings window or Windows Settings.
+        self.show_autostart();
         if let Some(notice) = self.state.tick(now) {
             self.services.notifier.notify(notice);
         }
@@ -203,9 +221,23 @@ impl<V: TrayView, N: Notifier, A: Autostart, D: Desktop> Controller<V, N, A, D> 
     }
 
     fn reload_config(&mut self, force: bool, now: &ZonedDateTime) {
-        if let Some(loaded) = self.config.load_if_changed(force) {
-            self.state.apply_config(loaded, now);
+        let Some(loaded) = self.config.load_if_changed(force) else {
+            return;
+        };
+        match &loaded {
+            Err((_, Some(message))) => {
+                logfile::warn(message);
+                // Once per distinct error, not on every reload of the same file.
+                if self.notified_error.as_ref() != Some(message) {
+                    self.services.notifier.notify(config_error_notice(message));
+                    self.notified_error = Some(message.clone());
+                }
+            }
+            Ok(_) => self.notified_error = None,
+            Err((_, None)) => {}
         }
+        self.state
+            .apply_config(loaded.map_err(|(problem, _)| problem), now);
     }
 
     fn show_autostart(&mut self) {
@@ -215,7 +247,10 @@ impl<V: TrayView, N: Notifier, A: Autostart, D: Desktop> Controller<V, N, A, D> 
             (true, false) => AutostartState::Off,
             (true, true) => AutostartState::On,
         };
-        self.services.view.set_autostart(state);
+        if self.shown_autostart != Some(state) {
+            self.services.view.set_autostart(state);
+            self.shown_autostart = Some(state);
+        }
     }
 
     /// Updates the tray, but only if something visible changed.
@@ -230,6 +265,17 @@ impl<V: TrayView, N: Notifier, A: Autostart, D: Desktop> Controller<V, N, A, D> 
     #[cfg(test)]
     fn services(&self) -> &Services<V, N, A, D> {
         &self.services
+    }
+}
+
+/// Shown when the config file can't be used (also when the tray starts at
+/// login, where no one would see a warning otherwise).
+fn config_error_notice(message: &str) -> Notice {
+    Notice {
+        title: "Incident Timer: config problem".to_owned(),
+        message: format!("{message}\nFix it via Settings… in the tray menu."),
+        sound: false,
+        persistent: false,
     }
 }
 
@@ -356,6 +402,7 @@ mod tests {
             };
             Controller::new(
                 ConfigFile::default_location(self.path()),
+                Some(self.dir.join("incident-timer.log")),
                 platform,
                 services,
                 &at(9, 0, 0),
@@ -497,6 +544,7 @@ mod tests {
         };
         Controller::new(
             ConfigFile::explicit(f.path()),
+            None,
             Platform::Linux,
             services,
             &at(9, 0, 0),
@@ -528,6 +576,65 @@ mod tests {
         assert_eq!(
             c.services().autostart.enables,
             Vec::<Option<PathBuf>>::new()
+        );
+    }
+
+    fn config_notices(c: &TestController) -> Vec<&Notice> {
+        c.services()
+            .notifier
+            .0
+            .iter()
+            .filter(|n| n.title.contains("config problem"))
+            .collect()
+    }
+
+    #[test]
+    fn config_errors_are_notified_once_each() {
+        let f = Fixture::new("config-notice", "interval = 5m\n");
+        let mut c = f.controller(Platform::Linux, FakeAutostart::default());
+        // Broken at launch (e.g. at login): notified.
+        assert_eq!(config_notices(&c).len(), 1);
+        assert!(config_notices(&c)[0].message.contains("Settings…"));
+        assert_eq!(last(&c).status, "Config error – open Settings");
+        // Saved again with the same error: no repeat.
+        f.write("interval = 5m\n", 5);
+        c.tick(&at(9, 0, 1));
+        assert_eq!(config_notices(&c).len(), 1);
+        // Fixed, then broken again: notified again.
+        f.write(VALID, 10);
+        c.tick(&at(9, 0, 2));
+        f.write("interval = 5m\n", 15);
+        c.tick(&at(9, 0, 3));
+        assert_eq!(config_notices(&c).len(), 2);
+    }
+
+    #[test]
+    fn an_incomplete_config_is_not_an_error() {
+        let f = Fixture::new("config-incomplete", "# nothing set yet\n");
+        let c = f.controller(Platform::Linux, FakeAutostart::default());
+        assert_eq!(config_notices(&c).len(), 0);
+        assert_eq!(last(&c).status, "Not configured – open Settings");
+    }
+
+    #[test]
+    fn picks_up_autostart_changed_elsewhere() {
+        let f = Fixture::new("autostart-elsewhere", VALID);
+        let mut c = f.controller(Platform::Linux, FakeAutostart::default());
+        assert_eq!(c.services().view.autostart, Some(AutostartState::Off));
+        // E.g. switched on in the settings window.
+        c.services.autostart.enabled = true;
+        c.tick(&at(9, 0, 1));
+        assert_eq!(c.services().view.autostart, Some(AutostartState::On));
+    }
+
+    #[test]
+    fn opens_the_log_file() {
+        let f = Fixture::new("open-log", VALID);
+        let mut c = f.controller(Platform::Linux, FakeAutostart::default());
+        c.on_menu(MenuAction::OpenLog, &at(9, 0, 0));
+        assert_eq!(
+            c.services().desktop.files_opened,
+            vec![f.dir.join("incident-timer.log")]
         );
     }
 

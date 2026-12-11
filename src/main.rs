@@ -3,6 +3,7 @@
 
 mod autostart;
 mod config;
+mod logfile;
 mod notify;
 mod schedule;
 mod settings_ui;
@@ -69,7 +70,7 @@ fn main() -> ExitCode {
 /// Prints a fatal error. On Windows there's no console (stderr goes
 /// nowhere), so it's also shown as a notification there.
 fn report_error(e: &anyhow::Error) {
-    eprintln!("error: {e:#}");
+    logfile::error(format_args!("{e:#}"));
     if cfg!(windows) {
         let notice = config::Notice {
             title: "Incident Timer".to_owned(),

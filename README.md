@@ -24,6 +24,11 @@ The menu:
 - **I checked – restart countdown** – restarts the interval from now.
 - **Settings…** – small window to edit the config file (keeps comments).
 - **Open config file** – opens `config.toml` in your editor.
+- **Open log file** – warnings and errors, e.g. why the config can't be used
+  (Linux `~/.local/state/incident-timer/incident-timer.log`, Windows
+  `%LOCALAPPDATA%\incident-timer\incident-timer.log`, macOS
+  `~/Library/Logs/incident-timer.log`). A broken config also shows a
+  notification.
 - **Start at login** – also `incident-timer autostart enable|disable|status`.
   Linux: `~/.config/autostart/incident-timer.desktop`; Windows: `Incident Timer`
   value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`; macOS:
