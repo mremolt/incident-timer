@@ -65,25 +65,22 @@ impl Form {
         let interval_err = self.interval_error();
         let end_err = self.end_error();
 
-        egui::Frame::central_panel(ui.style()).show(ui, |ui| {
-            ui.heading("Incident Timer");
-            ui.add_space(8.0);
-
+        egui::CentralPanel::default().show(ui, |ui| {
             egui::Grid::new("settings").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
                 ui.label("Interval");
-                ui.add(egui::TextEdit::singleline(&mut self.interval).hint_text("15m, 1h30m, 90s"));
+                ui.add(egui::TextEdit::singleline(&mut self.interval).hint_text("15m, 1h30m, 90s").desired_width(340.0));
                 ui.end_row();
 
                 ui.label("End time");
-                ui.add(egui::TextEdit::singleline(&mut self.end).hint_text("17:00"));
+                ui.add(egui::TextEdit::singleline(&mut self.end).hint_text("17:00").desired_width(340.0));
                 ui.end_row();
 
                 ui.label("Title");
-                ui.add(egui::TextEdit::singleline(&mut self.title).hint_text(DEFAULT_TITLE));
+                ui.add(egui::TextEdit::singleline(&mut self.title).hint_text(DEFAULT_TITLE).desired_width(340.0));
                 ui.end_row();
 
                 ui.label("Message");
-                ui.add(egui::TextEdit::singleline(&mut self.message).hint_text(DEFAULT_MESSAGE));
+                ui.add(egui::TextEdit::singleline(&mut self.message).hint_text(DEFAULT_MESSAGE).desired_width(340.0));
                 ui.end_row();
 
                 ui.label("");
@@ -139,7 +136,9 @@ pub fn run(path: PathBuf) -> Result<()> {
         viewport: egui::ViewportBuilder::default()
             .with_title("Incident Timer Settings")
             .with_app_id("incident-timer")
-            .with_inner_size([460.0, 330.0]),
+            .with_inner_size([480.0, 300.0])
+            .with_resizable(false)
+            .with_maximize_button(false),
         ..Default::default()
     };
     eframe::run_ui_native("Incident Timer Settings", options, move |ui, _frame| form.ui(ui))

@@ -6,6 +6,9 @@ mod settings_ui;
 mod timer;
 mod tray;
 
+// Only depended on to enable client-side window decorations on Wayland.
+use winit as _;
+
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
