@@ -1,0 +1,218 @@
+//! Settings resolution: command-line flags override the config file.
+
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result, bail};
+use chrono::{NaiveTime, TimeDelta};
+use serde::Deserialize;
+
+use crate::schedule::{parse_duration, parse_time_of_day};
+
+pub const DEFAULT_TITLE: &str = "Incident check";
+pub const DEFAULT_MESSAGE: &str = "Look for new incidents in the queue.";
+
+/// Contents of the optional TOML config file. All keys optional.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FileConfig {
+    pub interval: Option<String>,
+    pub end: Option<String>,
+    pub title: Option<String>,
+    pub message: Option<String>,
+    pub sound: Option<bool>,
+    pub persistent: Option<bool>,
+}
+
+/// Values given on the command line.
+#[derive(Debug, Default)]
+pub struct Overrides {
+    pub interval: Option<String>,
+    pub end: Option<String>,
+    pub title: Option<String>,
+    pub message: Option<String>,
+    pub no_sound: bool,
+    pub no_persistent: bool,
+}
+
+#[derive(Debug)]
+pub struct Notice {
+    pub title: String,
+    pub message: String,
+    pub sound: bool,
+    /// Stay on screen until dismissed (critical urgency).
+    pub persistent: bool,
+}
+
+#[derive(Debug)]
+pub struct Settings {
+    pub interval: TimeDelta,
+    pub end: NaiveTime,
+    pub notice: Notice,
+}
+
+/// `~/.config/incident-timer/config.toml` on Linux,
+/// `%APPDATA%\incident-timer\config.toml` on Windows,
+/// `~/Library/Application Support/incident-timer/config.toml` on macOS.
+pub fn default_config_path() -> Option<PathBuf> {
+    dirs::config_dir().map(|d| d.join("incident-timer").join("config.toml"))
+}
+
+/// Commented-out template written on first run.
+pub const TEMPLATE: &str = include_str!("../config.example.toml");
+
+/// Writes the template to `path` if no file exists there yet.
+/// Returns `true` if the file was created.
+pub fn create_if_missing(path: &Path) -> Result<bool> {
+    if path.exists() {
+        return Ok(false);
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)
+            .with_context(|| format!("cannot create config directory {}", dir.display()))?;
+    }
+    match std::fs::OpenOptions::new().write(true).create_new(true).open(path) {
+        Ok(mut f) => {
+            use std::io::Write;
+            f.write_all(TEMPLATE.as_bytes())
+                .with_context(|| format!("cannot write config file {}", path.display()))?;
+            Ok(true)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+        Err(e) => Err(e).with_context(|| format!("cannot create config file {}", path.display())),
+    }
+}
+
+/// Loads the config file. A missing file is fine unless it was named explicitly.
+pub fn load(path: &Path, explicit: bool) -> Result<FileConfig> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => toml::from_str(&text)
+            .with_context(|| format!("invalid config file {}", path.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && !explicit => {
+            Ok(FileConfig::default())
+        }
+        Err(e) => Err(e).with_context(|| format!("cannot read config file {}", path.display())),
+    }
+}
+
+pub fn resolve_notice(cli: &Overrides, file: &FileConfig) -> Notice {
+    Notice {
+        title: pick(&cli.title, &file.title).unwrap_or(DEFAULT_TITLE).to_owned(),
+        message: pick(&cli.message, &file.message).unwrap_or(DEFAULT_MESSAGE).to_owned(),
+        sound: !cli.no_sound && file.sound.unwrap_or(true),
+        persistent: !cli.no_persistent && file.persistent.unwrap_or(true),
+    }
+}
+
+pub fn resolve(cli: &Overrides, file: &FileConfig, config_path: &str) -> Result<Settings> {
+    let interval = pick(&cli.interval, &file.interval);
+    let end = pick(&cli.end, &file.end);
+
+    let mut missing = Vec::new();
+    if interval.is_none() {
+        missing.push("  - interval: pass --interval 15m, or set  interval = \"15m\"");
+    }
+    if end.is_none() {
+        missing.push("  - end time: pass --end 17:00, or set  end = \"17:00\"");
+    }
+    if !missing.is_empty() {
+        bail!(
+            "required settings missing:\n{}\n(config file: {config_path})",
+            missing.join("\n")
+        );
+    }
+
+    Ok(Settings {
+        interval: parse_duration(interval.unwrap())?,
+        end: parse_time_of_day(end.unwrap())?,
+        notice: resolve_notice(cli, file),
+    })
+}
+
+fn pick<'a>(cli: &'a Option<String>, file: &'a Option<String>) -> Option<&'a str> {
+    cli.as_deref().or(file.as_deref())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn file(toml_text: &str) -> FileConfig {
+        toml::from_str(toml_text).unwrap()
+    }
+
+    #[test]
+    fn flags_override_file() {
+        let f = file("interval = \"30m\"\nend = \"16:00\"\ntitle = \"From file\"\nsound = true");
+        let cli = Overrides {
+            interval: Some("10m".into()),
+            no_sound: true,
+            ..Default::default()
+        };
+        let s = resolve(&cli, &f, "x").unwrap();
+        assert_eq!(s.interval, TimeDelta::minutes(10));
+        assert_eq!(s.end, NaiveTime::from_hms_opt(16, 0, 0).unwrap());
+        assert_eq!(s.notice.title, "From file");
+        assert_eq!(s.notice.message, DEFAULT_MESSAGE);
+        assert!(!s.notice.sound);
+    }
+
+    #[test]
+    fn file_alone_is_enough() {
+        let s = resolve(&Overrides::default(), &file("interval = \"5m\"\nend = \"06:00\""), "x")
+            .unwrap();
+        assert_eq!(s.interval, TimeDelta::minutes(5));
+        assert!(s.notice.sound);
+        assert!(s.notice.persistent);
+    }
+
+    #[test]
+    fn persistent_can_be_disabled_by_flag_or_file() {
+        let req = "interval = \"5m\"\nend = \"06:00\"";
+        let off = file(&format!("{req}\npersistent = false"));
+        assert!(!resolve(&Overrides::default(), &off, "x").unwrap().notice.persistent);
+        let cli = Overrides { no_persistent: true, ..Default::default() };
+        assert!(!resolve(&cli, &file(req), "x").unwrap().notice.persistent);
+    }
+
+    #[test]
+    fn missing_required_settings_error() {
+        let err = resolve(&Overrides::default(), &FileConfig::default(), "/cfg").unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("interval") && msg.contains("end time") && msg.contains("/cfg"));
+
+        let cli = Overrides { end: Some("17:00".into()), ..Default::default() };
+        let msg = resolve(&cli, &FileConfig::default(), "x").unwrap_err().to_string();
+        assert!(msg.contains("interval") && !msg.contains("end time"));
+    }
+
+    #[test]
+    fn unknown_keys_are_rejected() {
+        assert!(toml::from_str::<FileConfig>("intervall = \"5m\"").is_err());
+    }
+
+    #[test]
+    fn template_parses_and_requires_interval_and_end() {
+        let f: FileConfig = toml::from_str(TEMPLATE).unwrap();
+        assert!(f.interval.is_none() && f.end.is_none());
+        assert!(resolve(&Overrides::default(), &f, "x").is_err());
+    }
+
+    #[test]
+    fn creates_config_once() {
+        let dir = std::env::temp_dir().join(format!("incident-timer-test-{}", std::process::id()));
+        let path = dir.join("sub").join("config.toml");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(create_if_missing(&path).unwrap());
+        std::fs::write(&path, "interval = \"5m\"").unwrap();
+        assert!(!create_if_missing(&path).unwrap());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "interval = \"5m\"");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn missing_default_file_is_ok_but_explicit_is_not() {
+        let p = Path::new("/nonexistent/incident-timer/config.toml");
+        assert!(load(p, false).is_ok());
+        assert!(load(p, true).is_err());
+    }
+}

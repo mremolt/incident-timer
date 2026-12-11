@@ -1,0 +1,26 @@
+# incident-timer configuration.
+# Command-line flags override values set here.
+# `interval` and `end` are required, either here or as flags (--interval / --end).
+#
+# Default location:
+#   Linux:   ~/.config/incident-timer/config.toml
+#   Windows: %APPDATA%\incident-timer\config.toml
+#   macOS:   ~/Library/Application Support/incident-timer/config.toml
+
+# Reminder interval: 90s, 15m, 1h30m, or a plain number of minutes.
+# interval = "15m"
+
+# End of shift (24h HH:MM). The timer exits then.
+# If already past when started, it means tomorrow (night shifts).
+# end = "17:00"
+
+# Notification text.
+# title   = "Incident check"
+# message = "Look for new incidents in the queue."
+
+# Play a sound with each reminder.
+# sound = true
+
+# Keep reminders on screen until dismissed.
+# (macOS: set the alert style to "Alerts" in System Settings > Notifications)
+# persistent = true
