@@ -4,6 +4,7 @@ version = "1.0.0"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT"
+description = "Lives in the top bar / system tray and reminds you via desktop notifications to check for new incidents"
 publish = false
 
 [dependencies]
