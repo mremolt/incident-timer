@@ -7,7 +7,7 @@
 #   Windows: %APPDATA%\incident-timer\config.toml
 #   macOS:   ~/Library/Application Support/incident-timer/config.toml
 
-# Reminder interval: 90s, 15m, 1h30m, or a plain number of minutes.
+# Reminder interval: 90s, 15m, 1h30m, or a plain number of minutes (max 24h).
 # interval = "15m"
 
 # End of shift (24h HH:MM). The timer exits then.

@@ -3,7 +3,12 @@
 use anyhow::{Result, bail};
 use jiff::{SignedDuration, ZonedDateTime, civil::Date, civil::Time};
 
-/// Parses `90s`, `15m`, `1h30m`, `1h30m15s`, or a bare number (= minutes).
+/// Longest accepted interval. The end time is always less than a day away, so
+/// longer intervals are meaningless, and huge ones would overflow date math.
+const MAX_INTERVAL_SECS: i64 = 24 * 3600;
+
+/// Parses `90s`, `15m`, `1h30m`, `1h30m15s`, or a bare number (= minutes),
+/// up to 24 hours.
 pub fn parse_duration(input: &str) -> Result<SignedDuration> {
     let s = input.trim().to_ascii_lowercase();
     let invalid = || {
@@ -52,6 +57,9 @@ pub fn parse_duration(input: &str) -> Result<SignedDuration> {
 
     if secs <= 0 {
         bail!("duration \"{input}\" must be greater than zero");
+    }
+    if secs > MAX_INTERVAL_SECS {
+        bail!("duration \"{input}\" must be at most 24h");
     }
     Ok(SignedDuration::from_secs(secs))
 }
@@ -147,6 +155,10 @@ mod tests {
     #[test]
     fn parses_durations() {
         assert_eq!(
+            parse_duration("24h").unwrap(),
+            SignedDuration::from_hours(24)
+        );
+        assert_eq!(
             parse_duration("15m").unwrap(),
             SignedDuration::from_mins(15)
         );
@@ -168,7 +180,19 @@ mod tests {
     #[test]
     fn rejects_bad_durations() {
         for bad in [
-            "", "0", "0m", "m", "15x", "1m1h", "1h1h", "15m3", "-5m", "1.5h",
+            "",
+            "0",
+            "0m",
+            "m",
+            "15x",
+            "1m1h",
+            "1h1h",
+            "15m3",
+            "-5m",
+            "1.5h",
+            "24h1s",
+            "1441",
+            "99999999h",
         ] {
             assert!(parse_duration(bad).is_err(), "should reject {bad:?}");
         }

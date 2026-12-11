@@ -30,7 +30,7 @@ struct Cli {
     #[command(subcommand)]
     command: Option<Cmd>,
 
-    /// Reminder interval, e.g. 15m, 1h30m, 90s (plain number = minutes)
+    /// Reminder interval, e.g. 15m, 1h30m, 90s (plain number = minutes, max 24h)
     #[arg(short, long, value_name = "DURATION")]
     interval: Option<String>,
 
