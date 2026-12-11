@@ -14,6 +14,12 @@ on:
 permissions:
   contents: read
 
+# A new push cancels the still-running run of the same branch/PR. Each tag
+# has its own ref, so release runs are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   lint:
     runs-on: ubuntu-latest
