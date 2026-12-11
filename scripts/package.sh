@@ -2,7 +2,7 @@
 # Packages release builds into dist/release/ (run after the release build):
 #   linux    incident-timer-<v>-linux-x86_64.tar.gz, plus .deb/.rpm if cargo-deb/cargo-generate-rpm are installed
 #   windows  incident-timer-<v>-windows-x86_64.zip, plus .msi if WiX v6 (`wix`) is installed
-#   macos    incident-timer-<v>-macos-universal.dmg  (needs both apple-darwin targets built)
+#   macos    incident-timer-<v>-macos-arm64.dmg      (Apple Silicon; needs the aarch64-apple-darwin build)
 # Each package contains LICENSE, README.md and THIRD-PARTY-NOTICES.html (cargo-about).
 # Without cargo-about the notices are skipped locally but required in CI.
 set -euo pipefail
@@ -60,12 +60,10 @@ case $platform in
     fi
     ;;
   macos)
-    name=incident-timer-$version-macos-universal
+    name=incident-timer-$version-macos-arm64
     app="$stage/dmg/Incident Timer.app"
     mkdir -p "$app/Contents/MacOS"
-    lipo -create -output "$app/Contents/MacOS/incident-timer" \
-      target/aarch64-apple-darwin/release/incident-timer \
-      target/x86_64-apple-darwin/release/incident-timer
+    cp target/aarch64-apple-darwin/release/incident-timer "$app/Contents/MacOS/"
     sed "s/@VERSION@/$version/g" packaging/macos/Info.plist > "$app/Contents/Info.plist"
     plutil -lint "$app/Contents/Info.plist"
     # Ad-hoc signature: required on Apple Silicon, but not trusted by Gatekeeper

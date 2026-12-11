@@ -21,7 +21,7 @@ by unit tests so far, plus CI once the repo is pushed. See TESTING.md.
       with fakes on every OS.
 
 ## Before 1.0.0 (ideas, not designed yet)
-- [ ] **Next step:** macOS Apple Silicon only – drop the `x86_64-apple-darwin`
+- [x] **Next step:** macOS Apple Silicon only – drop the `x86_64-apple-darwin`
       build and the `lipo` universal binary (Intel Macs are very low priority).
       Halves the compile time on the scarce macOS arm64 runners. Then the .dmg
       becomes `…-macos-arm64.dmg`; update README/TESTING ("universal").
@@ -60,7 +60,7 @@ by unit tests so far, plus CI once the repo is pushed. See TESTING.md.
 
 ## macOS
 - [x] Built and tested (unit tests, clippy, `plutil`) by GitHub Actions; packaged
-      as a universal `.app` in a `.dmg`.
+      as an Apple Silicon `.app` in a `.dmg`.
 - [ ] Test on a real Mac with the TESTING.md checklist (needs a Mac user).
 - [x] Countdown as menu bar title; icon as template image; no Dock icon
       (accessory activation policy).
@@ -77,7 +77,7 @@ by unit tests so far, plus CI once the repo is pushed. See TESTING.md.
 - [x] License: MIT (`LICENSE`).
 - [x] Release packages built by CI on every push, published as a GitHub
       release for `v*` tags: Linux `.tar.gz`, `.deb`, `.rpm`, Windows `.zip` + `.msi`, macOS
-      universal `.app` in a `.dmg` (ad-hoc signed); each with LICENSE and
+      Apple Silicon `.app` in a `.dmg` (ad-hoc signed); each with LICENSE and
       THIRD-PARTY-NOTICES.html (cargo-about).
 - [x] Pushed to `git@github.com:mremolt/incident-timer.git`; CI green on Linux,
       Windows and macOS incl. all packages. `.rpm` install verified on Fedora

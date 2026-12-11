@@ -72,7 +72,7 @@ Download a package from the GitHub releases page:
   also removes "Start at login". Or the `.zip` with `incident-timer.exe`: put it
   anywhere and start it.
   SmartScreen may warn on first start (unsigned): "More info" → "Run anyway".
-- **macOS:** `.dmg` with a universal (Apple Silicon + Intel) `Incident Timer.app`;
+- **macOS (Apple Silicon):** `.dmg` with `Incident Timer.app`;
   drag it to Applications. It's only ad-hoc signed, so Gatekeeper blocks the
   first start: run `xattr -dr com.apple.quarantine "/Applications/Incident Timer.app"`
   (or System Settings → Privacy & Security → Open Anyway).

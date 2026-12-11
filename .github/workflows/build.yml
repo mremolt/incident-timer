@@ -43,8 +43,8 @@ jobs:
           # Oldest supported Ubuntu: the binary needs this glibc or newer.
           - { platform: linux,   os: ubuntu-22.04,   targets: x86_64-unknown-linux-gnu }
           - { platform: windows, os: windows-latest, targets: x86_64-pc-windows-msvc }
-          # One universal binary (lipo) from both macOS targets.
-          - { platform: macos,   os: macos-latest,   targets: "aarch64-apple-darwin,x86_64-apple-darwin" }
+          # Apple Silicon only: Intel Macs aren't a target (saves scarce macOS runner time).
+          - { platform: macos,   os: macos-latest,   targets: aarch64-apple-darwin }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
