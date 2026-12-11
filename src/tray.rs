@@ -111,13 +111,16 @@ pub fn run(config_path: PathBuf, explicit_config: bool) -> Result<()> {
                     }
                 }
             }
+            // Tick only wakes the loop so the label refresh below runs
+            // (tao's WaitUntil doesn't arm a timer on Linux).
+            #[expect(clippy::match_same_arms, reason = "documents why Tick exists")]
             TaoEvent::UserEvent(UserEvent::Tick) => {}
             TaoEvent::UserEvent(UserEvent::Menu(e)) => {
-                if let Some(a) = app.as_mut() {
-                    if a.on_menu(e.id.as_ref()) {
-                        *control_flow = ControlFlow::Exit;
-                        return;
-                    }
+                if let Some(a) = app.as_mut()
+                    && a.on_menu(e.id.as_ref())
+                {
+                    *control_flow = ControlFlow::Exit;
+                    return;
                 }
             }
             TaoEvent::LoopDestroyed => {
@@ -244,10 +247,10 @@ impl App {
     }
 
     fn open_settings(&mut self) {
-        if let Some(child) = self.settings_window.as_mut() {
-            if matches!(child.try_wait(), Ok(None)) {
-                return; // already open
-            }
+        if let Some(child) = self.settings_window.as_mut()
+            && matches!(child.try_wait(), Ok(None))
+        {
+            return; // already open
         }
         let spawned = std::env::current_exe().and_then(|exe| {
             Command::new(exe)
@@ -396,28 +399,40 @@ fn single_instance_lock() -> Result<File> {
 /// White alarm-clock glyph (ring + hands), dimmed when stopped,
 /// matching GNOME's monochrome top bar icons.
 fn make_icon(active: bool) -> Result<Icon> {
-    const N: u32 = 32;
+    const N: u16 = 32;
+    let n = f32::from(N);
     let alpha = if active { 1.0 } else { 0.55 };
-    let c = N as f32 / 2.0;
-    let mut rgba = Vec::with_capacity((N * N * 4) as usize);
+    let c = n / 2.0;
+    let mut rgba = Vec::with_capacity(usize::from(N) * usize::from(N) * 4);
     for y in 0..N {
         for x in 0..N {
-            let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+            let (px, py) = (f32::from(x) + 0.5, f32::from(y) + 0.5);
             let ring = 2.0 - ((px - c).hypot(py - c + 1.0) - 11.0).abs();
             let hand_up = 1.6 - seg_dist(px, py, (c, c - 1.0), (c, c - 8.0));
             let hand_right = 1.6 - seg_dist(px, py, (c, c - 1.0), (c + 5.5, c - 1.0));
             let bell_l = 1.6 - seg_dist(px, py, (4.0, 7.0), (8.5, 2.5));
-            let bell_r = 1.6 - seg_dist(px, py, (N as f32 - 4.0, 7.0), (N as f32 - 8.5, 2.5));
+            let bell_r = 1.6 - seg_dist(px, py, (n - 4.0, 7.0), (n - 8.5, 2.5));
             let leg_l = 1.4 - seg_dist(px, py, (8.0, 27.0), (5.5, 30.0));
-            let leg_r = 1.4 - seg_dist(px, py, (N as f32 - 8.0, 27.0), (N as f32 - 5.5, 30.0));
+            let leg_r = 1.4 - seg_dist(px, py, (n - 8.0, 27.0), (n - 5.5, 30.0));
             let cov = [ring, hand_up, hand_right, bell_l, bell_r, leg_l, leg_r]
                 .into_iter()
                 .fold(0.0f32, f32::max)
                 .clamp(0.0, 1.0);
-            rgba.extend_from_slice(&[255, 255, 255, (cov * alpha * 255.0).round() as u8]);
+            rgba.extend_from_slice(&[255, 255, 255, unit_to_u8(cov * alpha)]);
         }
     }
-    Icon::from_rgba(rgba, N, N).map_err(|e| anyhow!("bad icon: {e}"))
+    Icon::from_rgba(rgba, u32::from(N), u32::from(N)).map_err(|e| anyhow!("bad icon: {e}"))
+}
+
+/// Maps 0.0..=1.0 to 0..=255 (input outside the range saturates).
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "clamped to 0.0..=255.0 first; f32 -> u8 `as` saturates anyway"
+)]
+fn unit_to_u8(v: f32) -> u8 {
+    (v.clamp(0.0, 1.0) * 255.0).round() as u8
 }
 
 fn seg_dist(px: f32, py: f32, a: (f32, f32), b: (f32, f32)) -> f32 {

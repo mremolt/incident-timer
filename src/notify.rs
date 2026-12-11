@@ -1,6 +1,6 @@
 //! Native desktop notifications via notify-rust:
-//! D-Bus (org.freedesktop.Notifications) on Linux, WinRT toasts on Windows,
-//! NSUserNotificationCenter on macOS.
+//! D-Bus (org.freedesktop.Notifications) on Linux, `WinRT` toasts on Windows,
+//! `NSUserNotificationCenter` on macOS.
 
 use anyhow::{Context, Result};
 use notify_rust::Notification;

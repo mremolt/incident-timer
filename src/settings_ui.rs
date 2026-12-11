@@ -164,7 +164,7 @@ pub fn run(path: PathBuf) -> Result<()> {
         ..Default::default()
     };
     eframe::run_ui_native("Incident Timer Settings", options, move |ui, _frame| {
-        form.ui(ui)
+        form.ui(ui);
     })
     .map_err(|e| anyhow!("cannot open settings window: {e}"))
 }

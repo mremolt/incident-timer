@@ -9,7 +9,7 @@ pub const SUPPORTED: bool = cfg!(all(unix, not(target_os = "macos")));
 
 #[cfg(all(unix, not(target_os = "macos")))]
 mod imp {
-    use super::*;
+    use super::{Path, Result};
     use anyhow::{Context, anyhow};
     use std::path::PathBuf;
 
@@ -19,16 +19,16 @@ mod imp {
     }
 
     pub fn is_enabled() -> bool {
-        entry_path().map(|p| p.exists()).unwrap_or(false)
+        entry_path().is_ok_and(|p| p.exists())
     }
 
     pub fn enable(config: Option<&Path>) -> Result<()> {
         let path = entry_path()?;
         let exe = std::env::current_exe().context("cannot determine executable path")?;
-        let mut exec = format!("{} tray", quote(&exe.to_string_lossy()));
-        if let Some(c) = config {
-            exec.push_str(&format!(" --config {}", quote(&c.to_string_lossy())));
-        }
+        let config_arg = config
+            .map(|c| format!(" --config {}", quote(&c.to_string_lossy())))
+            .unwrap_or_default();
+        let exec = format!("{} tray{config_arg}", quote(&exe.to_string_lossy()));
         let content = format!(
             "[Desktop Entry]\n\
              Type=Application\n\

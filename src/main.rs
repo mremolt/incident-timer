@@ -145,7 +145,8 @@ Run `incident-timer tray` for the top bar app (countdown, start/stop, settings).
     }
 
     let settings = config::resolve(&overrides, &file, &config_path.display().to_string())?;
-    run_timer(&settings)
+    run_timer(&settings);
+    Ok(())
 }
 
 fn require_path(p: &std::path::Path) -> Result<PathBuf> {
@@ -156,7 +157,7 @@ fn require_path(p: &std::path::Path) -> Result<PathBuf> {
     Ok(p.to_owned())
 }
 
-fn run_timer(s: &config::Settings) -> Result<()> {
+fn run_timer(s: &config::Settings) {
     let mut timer = Timer::start(Local::now(), s.interval, s.end);
     println!(
         "Reminding every {} until {}. Press Ctrl+C to stop.",
@@ -200,7 +201,6 @@ fn run_timer(s: &config::Settings) -> Result<()> {
         &s.notice
             .final_reminder(&timer.end_at().format("%H:%M").to_string()),
     );
-    Ok(())
 }
 
 fn deliver(notice: &Notice) {

@@ -161,10 +161,10 @@ pub fn load(path: &Path, explicit: bool) -> Result<FileConfig> {
 
 pub fn resolve_notice(cli: &Overrides, file: &FileConfig) -> Notice {
     Notice {
-        title: pick(&cli.title, &file.title)
+        title: pick(cli.title.as_deref(), file.title.as_deref())
             .unwrap_or(DEFAULT_TITLE)
             .to_owned(),
-        message: pick(&cli.message, &file.message)
+        message: pick(cli.message.as_deref(), file.message.as_deref())
             .unwrap_or(DEFAULT_MESSAGE)
             .to_owned(),
         sound: !cli.no_sound && file.sound.unwrap_or(true),
@@ -173,8 +173,8 @@ pub fn resolve_notice(cli: &Overrides, file: &FileConfig) -> Notice {
 }
 
 pub fn resolve(cli: &Overrides, file: &FileConfig, config_path: &str) -> Result<Settings> {
-    let interval = pick(&cli.interval, &file.interval);
-    let end = pick(&cli.end, &file.end);
+    let interval = pick(cli.interval.as_deref(), file.interval.as_deref());
+    let end = pick(cli.end.as_deref(), file.end.as_deref());
 
     let mut missing = Vec::new();
     if interval.is_none() {
@@ -183,22 +183,23 @@ pub fn resolve(cli: &Overrides, file: &FileConfig, config_path: &str) -> Result<
     if end.is_none() {
         missing.push("  - end time: pass --end 17:00, or set  end = \"17:00\"");
     }
-    if !missing.is_empty() {
+    let (Some(interval), Some(end)) = (interval, end) else {
         bail!(
             "required settings missing:\n{}\n(config file: {config_path})",
             missing.join("\n")
         );
-    }
+    };
 
     Ok(Settings {
-        interval: parse_duration(interval.unwrap())?,
-        end: parse_time_of_day(end.unwrap())?,
+        interval: parse_duration(interval)?,
+        end: parse_time_of_day(end)?,
         notice: resolve_notice(cli, file),
     })
 }
 
-fn pick<'a>(cli: &'a Option<String>, file: &'a Option<String>) -> Option<&'a str> {
-    cli.as_deref().or(file.as_deref())
+/// Command-line value if given, else the config file value.
+fn pick<'a>(cli: Option<&'a str>, file: Option<&'a str>) -> Option<&'a str> {
+    cli.or(file)
 }
 
 #[cfg(test)]
