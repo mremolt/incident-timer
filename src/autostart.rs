@@ -57,7 +57,7 @@ mod entry {
              Name=Incident Timer\n\
              Comment=Reminds you to check for new incidents\n\
              Exec={exec}\n\
-             Icon=alarm-symbolic\n\
+             Icon=incident-timer\n\
              Terminal=false\n\
              X-GNOME-Autostart-enabled=true\n"
         )
@@ -501,6 +501,8 @@ mod tests {
     fn desktop_entry_starts_the_tray() {
         let e = desktop_entry(Path::new("/opt/it/incident-timer"), None);
         assert!(e.contains("\nExec=/opt/it/incident-timer\n"), "{e}");
+        // The app icon installed by the .deb/.rpm (hicolor theme).
+        assert!(e.contains("\nIcon=incident-timer\n"), "{e}");
         let e = desktop_entry(
             Path::new("/opt/it/incident-timer"),
             Some(Path::new("/home/a b/c.toml")),
