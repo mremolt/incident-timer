@@ -98,7 +98,10 @@ pub fn run(config_path: PathBuf, explicit_config: bool) -> Result<()> {
             TaoEvent::NewEvents(StartCause::Init) => {
                 match App::new(config_path.clone(), explicit_config) {
                     Ok(a) => {
-                        println!("Incident Timer is running in the top bar. Config: {}", config_path.display());
+                        println!(
+                            "Incident Timer is running in the top bar. Config: {}",
+                            config_path.display()
+                        );
                         app = Some(a);
                     }
                     Err(e) => {
@@ -247,7 +250,11 @@ impl App {
             }
         }
         let spawned = std::env::current_exe().and_then(|exe| {
-            Command::new(exe).arg("settings").arg("--config").arg(&self.config_path).spawn()
+            Command::new(exe)
+                .arg("settings")
+                .arg("--config")
+                .arg(&self.config_path)
+                .spawn()
         });
         match spawned {
             Ok(child) => self.settings_window = Some(child),
@@ -257,13 +264,19 @@ impl App {
 
     /// Re-reads the config file if it changed (or always with `force`).
     fn reload_config(&mut self, force: bool) {
-        let mtime = std::fs::metadata(&self.config_path).and_then(|m| m.modified()).ok();
+        let mtime = std::fs::metadata(&self.config_path)
+            .and_then(|m| m.modified())
+            .ok();
         if !force && mtime == self.config_mtime {
             return;
         }
         self.config_mtime = mtime;
         let loaded = config::load(&self.config_path, false).and_then(|f: FileConfig| {
-            config::resolve(&Overrides::default(), &f, &self.config_path.display().to_string())
+            config::resolve(
+                &Overrides::default(),
+                &f,
+                &self.config_path.display().to_string(),
+            )
         });
         match loaded {
             Ok(s) => {
@@ -290,7 +303,10 @@ impl App {
             match event {
                 Event::Reminder => deliver(s.notice.clone()),
                 Event::Finished => {
-                    let end = self.timer.as_ref().map(|t| t.end_at().format("%H:%M").to_string());
+                    let end = self
+                        .timer
+                        .as_ref()
+                        .map(|t| t.end_at().format("%H:%M").to_string());
                     deliver(s.notice.final_reminder(&end.unwrap_or_default()));
                     self.timer = None;
                     self.stopped = Stopped::Finished;
@@ -328,21 +344,28 @@ impl App {
 
         let running = self.timer.is_some();
         if running != self.icon_running {
-            let _ = self.tray.set_icon(Some(self.icons[usize::from(running)].clone()));
+            let _ = self
+                .tray
+                .set_icon(Some(self.icons[usize::from(running)].clone()));
             self.icon_running = running;
         }
         if label != self.label {
-            self.tray.set_title(if label.is_empty() { None } else { Some(&label) });
+            self.tray
+                .set_title(if label.is_empty() { None } else { Some(&label) });
             self.label = label;
         }
         if status != self.status {
             self.items.status.set_text(&status);
-            let _ = self.tray.set_tooltip(Some(format!("Incident Timer – {status}")));
+            let _ = self
+                .tray
+                .set_tooltip(Some(format!("Incident Timer – {status}")));
             self.status = status;
         }
-        self.items
-            .start_stop
-            .set_text(if self.timer.is_some() { "Stop" } else { "Start" });
+        self.items.start_stop.set_text(if self.timer.is_some() {
+            "Stop"
+        } else {
+            "Start"
+        });
         self.items.checked.set_enabled(self.timer.is_some());
     }
 }

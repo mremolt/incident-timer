@@ -149,7 +149,10 @@ Run `incident-timer tray` for the top bar app (countdown, start/stop, settings).
 }
 
 fn require_path(p: &std::path::Path) -> Result<PathBuf> {
-    anyhow::ensure!(!p.as_os_str().is_empty(), "no config directory found; pass --config");
+    anyhow::ensure!(
+        !p.as_os_str().is_empty(),
+        "no config directory found; pass --config"
+    );
     Ok(p.to_owned())
 }
 
@@ -164,15 +167,24 @@ fn run_timer(s: &config::Settings) -> Result<()> {
     let mut count = 0u32;
     loop {
         if timer.ends_next() {
-            print_status(&format!("Next: end of shift at {}", timer.end_at().format("%H:%M")));
+            print_status(&format!(
+                "Next: end of shift at {}",
+                timer.end_at().format("%H:%M")
+            ));
         } else {
-            print_status(&format!("Next reminder at {}", timer.next_event().format("%H:%M:%S")));
+            print_status(&format!(
+                "Next reminder at {}",
+                timer.next_event().format("%H:%M:%S")
+            ));
         }
         sleep_until(timer.next_event());
         match timer.tick(&Local::now()) {
             Some(Event::Reminder) => {
                 count += 1;
-                println!("\r[{}] Reminder #{count}            ", Local::now().format("%H:%M:%S"));
+                println!(
+                    "\r[{}] Reminder #{count}            ",
+                    Local::now().format("%H:%M:%S")
+                );
                 deliver(&s.notice);
             }
             Some(Event::Finished) => break,
@@ -184,7 +196,10 @@ fn run_timer(s: &config::Settings) -> Result<()> {
         "\r[{}] Final reminder (end time reached), stopping.      ",
         Local::now().format("%H:%M:%S")
     );
-    deliver(&s.notice.final_reminder(&timer.end_at().format("%H:%M").to_string()));
+    deliver(
+        &s.notice
+            .final_reminder(&timer.end_at().format("%H:%M").to_string()),
+    );
     Ok(())
 }
 
@@ -206,7 +221,9 @@ fn sleep_until(target: &DateTime<Local>) {
     const MAX_CHUNK: Duration = Duration::from_secs(5);
     loop {
         let remaining = target.signed_duration_since(Local::now());
-        let Ok(remaining) = remaining.to_std() else { return };
+        let Ok(remaining) = remaining.to_std() else {
+            return;
+        };
         if remaining.is_zero() {
             return;
         }

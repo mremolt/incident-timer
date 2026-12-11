@@ -83,7 +83,11 @@ pub fn create_if_missing(path: &Path) -> Result<bool> {
         std::fs::create_dir_all(dir)
             .with_context(|| format!("cannot create config directory {}", dir.display()))?;
     }
-    match std::fs::OpenOptions::new().write(true).create_new(true).open(path) {
+    match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+    {
         Ok(mut f) => {
             use std::io::Write;
             f.write_all(TEMPLATE.as_bytes())
@@ -145,8 +149,9 @@ pub fn write_keys(path: &Path, entries: &[(&str, Option<toml::Value>)]) -> Resul
 /// Loads the config file. A missing file is fine unless it was named explicitly.
 pub fn load(path: &Path, explicit: bool) -> Result<FileConfig> {
     match std::fs::read_to_string(path) {
-        Ok(text) => toml::from_str(&text)
-            .with_context(|| format!("invalid config file {}", path.display())),
+        Ok(text) => {
+            toml::from_str(&text).with_context(|| format!("invalid config file {}", path.display()))
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound && !explicit => {
             Ok(FileConfig::default())
         }
@@ -156,8 +161,12 @@ pub fn load(path: &Path, explicit: bool) -> Result<FileConfig> {
 
 pub fn resolve_notice(cli: &Overrides, file: &FileConfig) -> Notice {
     Notice {
-        title: pick(&cli.title, &file.title).unwrap_or(DEFAULT_TITLE).to_owned(),
-        message: pick(&cli.message, &file.message).unwrap_or(DEFAULT_MESSAGE).to_owned(),
+        title: pick(&cli.title, &file.title)
+            .unwrap_or(DEFAULT_TITLE)
+            .to_owned(),
+        message: pick(&cli.message, &file.message)
+            .unwrap_or(DEFAULT_MESSAGE)
+            .to_owned(),
         sound: !cli.no_sound && file.sound.unwrap_or(true),
         persistent: !cli.no_persistent && file.persistent.unwrap_or(true),
     }
@@ -218,8 +227,12 @@ mod tests {
 
     #[test]
     fn file_alone_is_enough() {
-        let s = resolve(&Overrides::default(), &file("interval = \"5m\"\nend = \"06:00\""), "x")
-            .unwrap();
+        let s = resolve(
+            &Overrides::default(),
+            &file("interval = \"5m\"\nend = \"06:00\""),
+            "x",
+        )
+        .unwrap();
         assert_eq!(s.interval, TimeDelta::minutes(5));
         assert!(s.notice.sound);
         assert!(s.notice.persistent);
@@ -229,8 +242,16 @@ mod tests {
     fn persistent_can_be_disabled_by_flag_or_file() {
         let req = "interval = \"5m\"\nend = \"06:00\"";
         let off = file(&format!("{req}\npersistent = false"));
-        assert!(!resolve(&Overrides::default(), &off, "x").unwrap().notice.persistent);
-        let cli = Overrides { no_persistent: true, ..Default::default() };
+        assert!(
+            !resolve(&Overrides::default(), &off, "x")
+                .unwrap()
+                .notice
+                .persistent
+        );
+        let cli = Overrides {
+            no_persistent: true,
+            ..Default::default()
+        };
         assert!(!resolve(&cli, &file(req), "x").unwrap().notice.persistent);
     }
 
@@ -240,14 +261,24 @@ mod tests {
         let msg = err.to_string();
         assert!(msg.contains("interval") && msg.contains("end time") && msg.contains("/cfg"));
 
-        let cli = Overrides { end: Some("17:00".into()), ..Default::default() };
-        let msg = resolve(&cli, &FileConfig::default(), "x").unwrap_err().to_string();
+        let cli = Overrides {
+            end: Some("17:00".into()),
+            ..Default::default()
+        };
+        let msg = resolve(&cli, &FileConfig::default(), "x")
+            .unwrap_err()
+            .to_string();
         assert!(msg.contains("interval") && !msg.contains("end time"));
     }
 
     #[test]
     fn final_reminder_keeps_text_and_behaviour() {
-        let n = Notice { title: "T".into(), message: "M".into(), sound: false, persistent: true };
+        let n = Notice {
+            title: "T".into(),
+            message: "M".into(),
+            sound: false,
+            persistent: true,
+        };
         let f = n.final_reminder("17:00");
         assert_eq!(f.title, "T (last reminder)");
         assert!(f.message.starts_with("M\n") && f.message.contains("17:00"));
@@ -256,7 +287,8 @@ mod tests {
 
     #[test]
     fn set_keys_preserves_comments_and_layout() {
-        let text = "# Interval:\n# interval = \"15m\"\n\n# end = \"17:00\"\ntitle = \"Old\"\n# trailing\n";
+        let text =
+            "# Interval:\n# interval = \"15m\"\n\n# end = \"17:00\"\ntitle = \"Old\"\n# trailing\n";
         let out = set_keys(
             text,
             &[
@@ -278,7 +310,10 @@ mod tests {
             &[
                 ("interval", Some(toml::Value::String("20m".into()))),
                 ("end", Some(toml::Value::String("16:30".into()))),
-                ("message", Some(toml::Value::String("Quote \" and \\ ok".into()))),
+                (
+                    "message",
+                    Some(toml::Value::String("Quote \" and \\ ok".into())),
+                ),
                 ("persistent", Some(toml::Value::Boolean(false))),
             ],
         );
@@ -291,7 +326,10 @@ mod tests {
         // Explanatory comments survive.
         assert!(out.contains("# Reminder interval"));
         // Setting the same key again doesn't duplicate it.
-        let again = set_keys(&out, &[("interval", Some(toml::Value::String("5m".into())))]);
+        let again = set_keys(
+            &out,
+            &[("interval", Some(toml::Value::String("5m".into())))],
+        );
         assert_eq!(again.matches("interval =").count(), 1);
     }
 

@@ -25,7 +25,12 @@ impl<Tz: TimeZone> Timer<Tz> {
     pub fn start(now: DateTime<Tz>, interval: TimeDelta, end: NaiveTime) -> Self {
         let end_at = resolve_end(&now, end);
         let next = next_reminder(&now, interval, &now);
-        Timer { anchor: now, interval, end_at, next }
+        Timer {
+            anchor: now,
+            interval,
+            end_at,
+            next,
+        }
     }
 
     /// "I checked": the countdown restarts from `now`.
@@ -47,7 +52,11 @@ impl<Tz: TimeZone> Timer<Tz> {
 
     /// Next instant something happens (reminder or end).
     pub fn next_event(&self) -> &DateTime<Tz> {
-        if self.next < self.end_at { &self.next } else { &self.end_at }
+        if self.next < self.end_at {
+            &self.next
+        } else {
+            &self.end_at
+        }
     }
 
     /// True if the next thing to happen is the end, not a regular reminder.
@@ -81,7 +90,11 @@ impl<Tz: TimeZone> Timer<Tz> {
 pub fn format_countdown(d: TimeDelta) -> String {
     let s = d.num_seconds().max(0);
     let (h, m, s) = (s / 3600, (s % 3600) / 60, s % 60);
-    if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m:02}:{s:02}") }
+    if h > 0 {
+        format!("{h}:{m:02}:{s:02}")
+    } else {
+        format!("{m:02}:{s:02}")
+    }
 }
 
 #[cfg(test)]

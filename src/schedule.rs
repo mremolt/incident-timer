@@ -65,7 +65,11 @@ pub fn format_duration(d: TimeDelta) -> String {
         .filter(|(v, _)| *v > 0)
         .map(|(v, u)| format!("{v}{u}"))
         .collect();
-    if parts.is_empty() { "0s".into() } else { parts.join(" ") }
+    if parts.is_empty() {
+        "0s".into()
+    } else {
+        parts.join(" ")
+    }
 }
 
 /// Parses a 24h clock time like `17:00` or `7:30`.
@@ -132,12 +136,17 @@ mod tests {
         assert_eq!(parse_duration("15").unwrap(), TimeDelta::minutes(15));
         assert_eq!(parse_duration("90s").unwrap(), TimeDelta::seconds(90));
         assert_eq!(parse_duration("1h30m").unwrap(), TimeDelta::minutes(90));
-        assert_eq!(parse_duration(" 1H5M10S ").unwrap(), TimeDelta::seconds(3910));
+        assert_eq!(
+            parse_duration(" 1H5M10S ").unwrap(),
+            TimeDelta::seconds(3910)
+        );
     }
 
     #[test]
     fn rejects_bad_durations() {
-        for bad in ["", "0", "0m", "m", "15x", "1m1h", "1h1h", "15m3", "-5m", "1.5h"] {
+        for bad in [
+            "", "0", "0m", "m", "15x", "1m1h", "1h1h", "15m3", "-5m", "1.5h",
+        ] {
             assert!(parse_duration(bad).is_err(), "should reject {bad:?}");
         }
     }

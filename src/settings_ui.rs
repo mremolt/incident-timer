@@ -66,31 +66,53 @@ impl Form {
         let end_err = self.end_error();
 
         egui::CentralPanel::default().show(ui, |ui| {
-            egui::Grid::new("settings").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
-                ui.label("Interval");
-                ui.add(egui::TextEdit::singleline(&mut self.interval).hint_text("15m, 1h30m, 90s").desired_width(340.0));
-                ui.end_row();
+            egui::Grid::new("settings")
+                .num_columns(2)
+                .spacing([12.0, 8.0])
+                .show(ui, |ui| {
+                    ui.label("Interval");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.interval)
+                            .hint_text("15m, 1h30m, 90s")
+                            .desired_width(340.0),
+                    );
+                    ui.end_row();
 
-                ui.label("End time");
-                ui.add(egui::TextEdit::singleline(&mut self.end).hint_text("17:00").desired_width(340.0));
-                ui.end_row();
+                    ui.label("End time");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.end)
+                            .hint_text("17:00")
+                            .desired_width(340.0),
+                    );
+                    ui.end_row();
 
-                ui.label("Title");
-                ui.add(egui::TextEdit::singleline(&mut self.title).hint_text(DEFAULT_TITLE).desired_width(340.0));
-                ui.end_row();
+                    ui.label("Title");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.title)
+                            .hint_text(DEFAULT_TITLE)
+                            .desired_width(340.0),
+                    );
+                    ui.end_row();
 
-                ui.label("Message");
-                ui.add(egui::TextEdit::singleline(&mut self.message).hint_text(DEFAULT_MESSAGE).desired_width(340.0));
-                ui.end_row();
+                    ui.label("Message");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.message)
+                            .hint_text(DEFAULT_MESSAGE)
+                            .desired_width(340.0),
+                    );
+                    ui.end_row();
 
-                ui.label("");
-                ui.checkbox(&mut self.sound, "Play sound");
-                ui.end_row();
+                    ui.label("");
+                    ui.checkbox(&mut self.sound, "Play sound");
+                    ui.end_row();
 
-                ui.label("");
-                ui.checkbox(&mut self.persistent, "Keep reminders on screen until dismissed");
-                ui.end_row();
-            });
+                    ui.label("");
+                    ui.checkbox(
+                        &mut self.persistent,
+                        "Keep reminders on screen until dismissed",
+                    );
+                    ui.end_row();
+                });
 
             ui.add_space(6.0);
             let error_color = ui.visuals().error_fg_color;
@@ -141,6 +163,8 @@ pub fn run(path: PathBuf) -> Result<()> {
             .with_maximize_button(false),
         ..Default::default()
     };
-    eframe::run_ui_native("Incident Timer Settings", options, move |ui, _frame| form.ui(ui))
-        .map_err(|e| anyhow!("cannot open settings window: {e}"))
+    eframe::run_ui_native("Incident Timer Settings", options, move |ui, _frame| {
+        form.ui(ui)
+    })
+    .map_err(|e| anyhow!("cannot open settings window: {e}"))
 }

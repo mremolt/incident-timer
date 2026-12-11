@@ -57,7 +57,11 @@ mod imp {
 
     /// Quotes an Exec argument per the Desktop Entry spec.
     pub(super) fn quote(arg: &str) -> String {
-        if !arg.is_empty() && arg.chars().all(|c| c.is_ascii_alphanumeric() || "/._-+".contains(c)) {
+        if !arg.is_empty()
+            && arg
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "/._-+".contains(c))
+        {
             return arg.to_owned();
         }
         let mut out = String::from("\"");

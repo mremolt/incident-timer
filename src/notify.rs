@@ -40,5 +40,7 @@ pub fn send(notice: &Notice) -> Result<()> {
         n.hint(notify_rust::Hint::SuppressSound(true));
     }
 
-    n.show().map(drop).context("failed to show desktop notification")
+    n.show()
+        .map(drop)
+        .context("failed to show desktop notification")
 }
