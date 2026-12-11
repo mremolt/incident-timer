@@ -276,22 +276,23 @@ impl Form {
                 ui.end_row();
                 for (i, row) in self.presets.iter_mut().enumerate() {
                     let p = &mut row.edit;
-                    ui.add(
-                        egui::TextEdit::singleline(&mut p.name)
-                            .id_salt(("name", i))
-                            .desired_width(140.0),
+                    // A grid cell ignores `desired_width`: size the fields.
+                    let height = ui.spacing().interact_size.y;
+                    ui.add_sized(
+                        [150.0, height],
+                        egui::TextEdit::singleline(&mut p.name).id_salt(("name", i)),
                     );
-                    ui.add(
+                    ui.add_sized(
+                        [70.0, height],
                         egui::TextEdit::singleline(&mut p.interval)
                             .id_salt(("interval", i))
-                            .hint_text("15m")
-                            .desired_width(70.0),
+                            .hint_text("15m"),
                     );
-                    ui.add(
+                    ui.add_sized(
+                        [60.0, height],
                         egui::TextEdit::singleline(&mut p.end)
                             .id_salt(("end", i))
-                            .hint_text("17:00")
-                            .desired_width(60.0),
+                            .hint_text("17:00"),
                     );
                     ui.horizontal(|ui| {
                         ui.push_id(i, |ui| {
@@ -497,7 +498,7 @@ pub fn run(path: PathBuf) -> Result<()> {
         viewport: egui::ViewportBuilder::default()
             .with_title("Incident Timer Settings")
             .with_app_id("incident-timer")
-            .with_inner_size([560.0, 560.0])
+            .with_inner_size([600.0, 640.0])
             .with_min_inner_size([520.0, 360.0])
             .with_maximize_button(false),
         ..Default::default()
