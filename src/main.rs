@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use jiff::ZonedDateTime;
 
@@ -100,13 +100,11 @@ Run `incident-timer tray` for the top bar app (countdown, start/stop, settings).
         .get_matches();
     let cli = Cli::from_arg_matches(&matches)?;
 
-    let (config_path, explicit) = match (&cli.config, default_path) {
-        (Some(p), _) => (p.clone(), true),
-        (None, Some(p)) => (p, false),
-        (None, None) => (PathBuf::new(), false),
-    };
-    if !explicit && !config_path.as_os_str().is_empty() {
-        match config::create_if_missing(&config_path) {
+    let explicit = cli.config.is_some();
+    // None only if there's no --config and the OS has no config directory.
+    let config_path = cli.config.clone().or(default_path);
+    if !explicit && let Some(config_path) = &config_path {
+        match config::create_if_missing(config_path) {
             Ok(true) => println!(
                 "Created config file: {}\nEdit it to set your defaults (interval and end are required).\n",
                 config_path.display()
@@ -117,15 +115,14 @@ Run `incident-timer tray` for the top bar app (countdown, start/stop, settings).
     }
 
     match cli.command {
-        Some(Cmd::Tray) => return tray::run(require_path(&config_path)?, explicit),
-        Some(Cmd::Settings) => return settings_ui::run(require_path(&config_path)?),
+        Some(Cmd::Tray) => return tray::run(require_path(config_path)?, explicit),
+        Some(Cmd::Settings) => return settings_ui::run(require_path(config_path)?),
         None => {}
     }
 
-    let file = if config_path.as_os_str().is_empty() {
-        config::FileConfig::default()
-    } else {
-        config::load(&config_path, explicit)?
+    let file = match &config_path {
+        Some(p) => config::load(p, explicit)?,
+        None => config::FileConfig::default(),
     };
 
     let overrides = Overrides {
@@ -144,17 +141,14 @@ Run `incident-timer tray` for the top bar app (countdown, start/stop, settings).
         return Ok(());
     }
 
-    let settings = config::resolve(&overrides, &file, &config_path.display().to_string())?;
+    let path_text = config_path.map_or_else(|| "<none>".into(), |p| p.display().to_string());
+    let settings = config::resolve(&overrides, &file, &path_text)?;
     run_timer(&settings);
     Ok(())
 }
 
-fn require_path(p: &std::path::Path) -> Result<PathBuf> {
-    anyhow::ensure!(
-        !p.as_os_str().is_empty(),
-        "no config directory found; pass --config"
-    );
-    Ok(p.to_owned())
+fn require_path(p: Option<PathBuf>) -> Result<PathBuf> {
+    p.context("no config directory found; pass --config")
 }
 
 fn run_timer(s: &config::Settings) {
