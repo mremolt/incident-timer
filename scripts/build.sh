@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p dist
 
-cargo test --quiet
+scripts/check.sh
 
 echo "==> linux-x86_64"
 cargo build --release --quiet
