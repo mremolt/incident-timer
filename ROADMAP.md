@@ -55,8 +55,8 @@ by unit tests so far, plus CI once the repo is pushed. See TESTING.md.
 - [ ] Verify on a real Windows 11 machine (TESTING.md checklist): toasts
       (PowerShell app ID), persistent "Reminder" scenario, sound, badge
       readability on light/dark taskbars, settings window, single instance.
-- [ ] Start at login switched off in Settings → Apps → Startup
-      (`StartupApproved\Run`) still shows as on in the menu.
+- [x] Start at login switched off in Settings → Apps → Startup
+      (`StartupApproved\Run`) shows as off; our toggle switches it on again.
 
 ## macOS
 - [x] Built and tested (unit tests, clippy, `plutil`) by GitHub Actions; packaged

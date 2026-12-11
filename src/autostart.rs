@@ -198,6 +198,14 @@ mod entry {
         (!exe.is_empty()).then(|| PathBuf::from(exe))
     }
 
+    /// Whether a `StartupApproved\Run` value (`REG_BINARY`, written by Windows
+    /// Settings → Apps → Startup and Task Manager) leaves the entry on: an odd
+    /// first byte (e.g. `03`) means switched off, even (`02`, `06`) or no
+    /// value means on.
+    pub fn startup_approved(data: Option<&[u8]>) -> bool {
+        data.and_then(<[u8]>::first).is_none_or(|b| b & 1 == 0)
+    }
+
     /// Quotes one argument so `CommandLineToArgvW` (the MSVC C runtime rules)
     /// reads it back unchanged.
     pub(super) fn windows_quote(arg: &str) -> String {
@@ -345,10 +353,13 @@ mod run_key {
     use anyhow::{Context, Result};
     use windows_registry::CURRENT_USER;
 
-    use super::entry::{run_key_command, run_key_target};
+    use super::entry::{run_key_command, run_key_target, startup_approved};
     use super::{Autostart, no_exe};
 
     const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+    /// Where Windows records entries switched off in Settings → Apps → Startup.
+    const STARTUP_APPROVED: &str =
+        r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
 
     /// A value under `HKCU\…\Run`.
     pub struct RunKey {
@@ -370,6 +381,25 @@ mod run_key {
                 .and_then(|k| k.get_string(&self.name))
                 .ok()
         }
+
+        fn approval(&self) -> Option<Vec<u8>> {
+            CURRENT_USER
+                .open(STARTUP_APPROVED)
+                .and_then(|k| k.get_bytes(&self.name))
+                .ok()
+        }
+
+        /// Forgets a "switched off" from Windows Settings, so our own toggle
+        /// decides again.
+        fn clear_approval(&self) -> Result<()> {
+            if self.approval().is_none() {
+                return Ok(());
+            }
+            CURRENT_USER
+                .create(STARTUP_APPROVED)
+                .and_then(|k| k.remove_value(&self.name))
+                .with_context(|| format!(r"cannot remove HKCU\{STARTUP_APPROVED}\{}", self.name))
+        }
     }
 
     impl Autostart for RunKey {
@@ -377,8 +407,10 @@ mod run_key {
             true
         }
 
+        /// On only if the Run value exists and Windows Settings hasn't
+        /// switched it off.
         fn is_enabled(&self) -> bool {
-            self.value().is_some()
+            self.value().is_some() && startup_approved(self.approval().as_deref())
         }
 
         fn target(&self) -> Option<PathBuf> {
@@ -390,11 +422,13 @@ mod run_key {
             CURRENT_USER
                 .create(RUN_KEY)
                 .and_then(|k| k.set_string(&self.name, run_key_command(exe, config)))
-                .with_context(|| format!(r"cannot write HKCU\{RUN_KEY}\{}", self.name))
+                .with_context(|| format!(r"cannot write HKCU\{RUN_KEY}\{}", self.name))?;
+            self.clear_approval()
         }
 
         fn disable(&mut self) -> Result<()> {
-            if !self.is_enabled() {
+            self.clear_approval()?;
+            if self.value().is_none() {
                 return Ok(());
             }
             CURRENT_USER
@@ -425,6 +459,19 @@ mod run_key {
                 )
             );
             assert_eq!(key.target(), Some(exe));
+
+            // Switched off in Windows Settings → Apps → Startup.
+            let off = [3u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+            CURRENT_USER
+                .create(STARTUP_APPROVED)
+                .and_then(|k| k.set_bytes(&name, windows_registry::Type::Bytes, &off))
+                .unwrap();
+            assert!(!key.is_enabled(), "Settings switched it off");
+            // Our toggle switches it on again and drops the Settings flag.
+            key.enable(None).unwrap();
+            assert!(key.is_enabled());
+            assert_eq!(key.approval(), None);
+
             key.disable().unwrap();
             assert!(!key.is_enabled());
             key.disable().unwrap(); // idempotent
@@ -477,6 +524,16 @@ mod tests {
              <string>/Users/me/&lt;cfg&gt;.toml</string>\n"
         ));
         assert!(p.contains("<key>RunAtLoad</key>\n    <true/>"));
+    }
+
+    #[test]
+    fn reads_windows_startup_approval() {
+        assert!(startup_approved(None));
+        assert!(startup_approved(Some(&[])));
+        assert!(startup_approved(Some(&[2, 0, 0])));
+        assert!(startup_approved(Some(&[6, 0, 0])));
+        assert!(!startup_approved(Some(&[3, 0, 0])));
+        assert!(!startup_approved(Some(&[7, 0, 0])));
     }
 
     #[test]

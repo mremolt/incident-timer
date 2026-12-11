@@ -59,8 +59,8 @@ Then go through the list for your OS and note anything that doesn't match.
 - Notifications appear as from "Windows PowerShell"; persistent ones use the
   "Reminder" style (stay until dismissed).
 - Start at login: `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` has
-  an `Incident Timer` value. If it's switched off under Settings → Apps →
-  Startup, the app's menu still shows it as on (known limitation).
+  an `Incident Timer` value. Switching it off under Settings → Apps →
+  Startup shows as off in the app's menu too.
 
 ### macOS
 - Install from the `.dmg` (drag to Applications). Gatekeeper: run
