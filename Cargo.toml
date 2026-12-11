@@ -2,6 +2,7 @@
 name = "incident-timer"
 version = "1.0.0"
 edition = "2024"
+rust-version = "1.95"
 
 [dependencies]
 anyhow = "1.0.105"
@@ -16,6 +17,37 @@ tao = "0.38.0"
 toml = "1.2.3"
 tray-icon = "0.28.0"
 winit = { version = "0.30.13", default-features = false, features = ["wayland-csd-adwaita"] }
+
+[lints.rust]
+# No unsafe today; "deny" (not "forbid") so a future platform call can opt in
+# locally with #[expect(unsafe_code, reason = "...")].
+unsafe_code = "deny"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[lints.clippy]
+# Everything is "warn" so local builds stay usable; scripts/check.sh and CI run
+# clippy with -D warnings.
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+
+# Panics: use ? or expect("why this cannot fail"); tests are exempt (clippy.toml).
+unwrap_used = "warn"
+panic_in_result_fn = "warn"
+
+# Suppressions must say why; prefer #[expect] so stale ones get flagged.
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+
+# Leftovers, idioms, lossy casts.
+dbg_macro = "warn"
+todo = "warn"
+string_add = "warn"
+wildcard_imports = "warn"
+as_conversions = "warn"
+
+# Pedantic lints that are noise for this application.
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
 
 [profile.release]
 lto = true
