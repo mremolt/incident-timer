@@ -51,6 +51,7 @@ case $platform in
     if command -v wix >/dev/null; then
       [[ -f $notices ]] || { echo "the .msi needs THIRD-PARTY-NOTICES.html (cargo-about)" >&2; exit 1; }
       wix build -arch x64 -d "Version=$version" -d "SourceDir=$(cygpath -w "$stage/$name")" \
+        -d "IconFile=$(cygpath -w packaging/icons/incident-timer.ico)" \
         -o "$out/$name.msi" packaging/windows/incident-timer.wxs
       rm -f "$out/$name.wixpdb" # WiX debug symbols, not for release
     elif [[ -n ${CI:-} ]]; then
@@ -62,7 +63,8 @@ case $platform in
   macos)
     name=incident-timer-$version-macos-arm64
     app="$stage/dmg/Incident Timer.app"
-    mkdir -p "$app/Contents/MacOS"
+    mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+    cp packaging/icons/AppIcon.icns "$app/Contents/Resources/"
     cp target/aarch64-apple-darwin/release/incident-timer "$app/Contents/MacOS/"
     sed "s/@VERSION@/$version/g" packaging/macos/Info.plist > "$app/Contents/Info.plist"
     plutil -lint "$app/Contents/Info.plist"
