@@ -50,11 +50,11 @@ by unit tests so far, plus CI once the repo is pushed. See TESTING.md.
 ## Distribution
 - [x] License: MIT (`LICENSE`).
 - [x] Release packages built by CI on every push, published as a GitHub
-      release for `v*` tags: Linux `.tar.gz` + `.deb`, Windows `.zip`, macOS
+      release for `v*` tags: Linux `.tar.gz`, `.deb`, `.rpm`, Windows `.zip`, macOS
       universal `.app` in a `.dmg` (ad-hoc signed); each with LICENSE and
       THIRD-PARTY-NOTICES.html (cargo-about).
 - [ ] Push to `git@github.com:mremolt/incident-timer.git` and fix whatever the
-      first CI run finds (workflow, cargo-about, cargo-deb and the macOS
+      first CI run finds (workflow, cargo-about, cargo-deb, cargo-generate-rpm, macOS
       packaging have never run).
 - [ ] App icon for the macOS bundle (`.icns`) and the Windows exe (resource).
 - [ ] Optional: Windows installer (MSI via cargo-wix, or Inno Setup).

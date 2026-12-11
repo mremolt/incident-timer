@@ -68,7 +68,7 @@ jobs:
           TARGETS: ${{ matrix.targets }}
       - uses: taiki-e/install-action@v2
         with:
-          tool: ${{ matrix.platform == 'linux' && 'cargo-about,cargo-deb' || 'cargo-about' }}
+          tool: ${{ matrix.platform == 'linux' && 'cargo-about,cargo-deb,cargo-generate-rpm' || 'cargo-about' }}
       - name: Package
         shell: bash
         run: scripts/package.sh ${{ matrix.platform }}

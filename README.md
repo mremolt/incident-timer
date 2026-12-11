@@ -63,9 +63,10 @@ See [TESTING.md](TESTING.md) for what is tested where and a manual checklist.
 
 Download a package from the GitHub releases page:
 
-- **Linux:** `.deb` (Debian/Ubuntu; pulls in GTK 3 and
-  libayatana-appindicator), or the `.tar.gz` with the plain binary (needs
-  those libraries installed; glibc from Ubuntu 22.04 or newer).
+- **Linux:** `.deb` (Debian/Ubuntu) or `.rpm` (Fedora, openSUSE, …); both
+  pull in GTK 3 and libayatana-appindicator. Or the `.tar.gz` with the plain
+  binary (needs those libraries installed). Any distro with glibc 2.35
+  (Ubuntu 22.04) or newer.
 - **Windows:** `.zip` with `incident-timer.exe`; put it anywhere and start it.
   SmartScreen may warn on first start (unsigned): "More info" → "Run anyway".
 - **macOS:** `.dmg` with a universal (Apple Silicon + Intel) `Incident Timer.app`;
@@ -85,7 +86,8 @@ Requires Rust (stable); on Linux also GTK 3 headers
 - `scripts/build.sh` – Linux binary, plus Windows `.exe` if the mingw cross
   toolchain is installed (Fedora: `dnf install mingw64-gcc rust-std-static-x86_64-pc-windows-gnu`).
 - `scripts/package.sh linux|windows|macos` – release packages into
-  `dist/release/` (uses `cargo-about` and `cargo-deb` if installed).
+  `dist/release/` (uses `cargo-about`, `cargo-deb` and `cargo-generate-rpm` if
+  installed).
 - CI (`.github/workflows/build.yml`) lints, tests and packages on Linux, Windows
   and macOS for every push; pushing a tag `vX.Y.Z` that matches the Cargo.toml
   version publishes the packages as a GitHub release:

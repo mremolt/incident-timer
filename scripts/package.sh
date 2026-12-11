@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Packages release builds into dist/release/ (run after the release build):
-#   linux    incident-timer-<v>-linux-x86_64.tar.gz, plus a .deb if cargo-deb is installed
+#   linux    incident-timer-<v>-linux-x86_64.tar.gz, plus .deb/.rpm if cargo-deb/cargo-generate-rpm are installed
 #   windows  incident-timer-<v>-windows-x86_64.zip   (needs target/<msvc>/release/*.exe)
 #   macos    incident-timer-<v>-macos-universal.dmg  (needs both apple-darwin targets built)
 # Each package contains LICENSE, README.md and THIRD-PARTY-NOTICES.html (cargo-about).
@@ -36,6 +36,11 @@ case $platform in
       cargo deb --no-build --output "$out/"
     else
       echo "warning: cargo-deb not installed, no .deb" >&2
+    fi
+    if command -v cargo-generate-rpm >/dev/null; then
+      cargo generate-rpm --output "$out/"
+    else
+      echo "warning: cargo-generate-rpm not installed, no .rpm" >&2
     fi
     ;;
   windows)

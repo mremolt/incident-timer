@@ -75,3 +75,20 @@ assets = [
     ["README.md", "usr/share/doc/incident-timer/", "644"],
     ["target/package/THIRD-PARTY-NOTICES.html", "usr/share/doc/incident-timer/", "644"],
 ]
+
+# `cargo generate-rpm` (scripts/package.sh, CI): Fedora/openSUSE package.
+[package.metadata.generate-rpm]
+summary = "Reminds you to check for new incidents"
+auto-req = "auto"
+assets = [
+    { source = "target/release/incident-timer", dest = "/usr/bin/incident-timer", mode = "755" },
+    { source = "packaging/linux/incident-timer.desktop", dest = "/usr/share/applications/incident-timer.desktop", mode = "644" },
+    { source = "LICENSE", dest = "/usr/share/licenses/incident-timer/LICENSE", mode = "644", doc = true },
+    { source = "README.md", dest = "/usr/share/doc/incident-timer/README.md", mode = "644", doc = true },
+    { source = "target/package/THIRD-PARTY-NOTICES.html", dest = "/usr/share/doc/incident-timer/THIRD-PARTY-NOTICES.html", mode = "644", doc = true },
+]
+
+# Loaded at runtime (dlopen), so not found automatically. The soname works
+# across distros (Fedora: libayatana-appindicator-gtk3, openSUSE: …3-1).
+[package.metadata.generate-rpm.requires]
+"libayatana-appindicator3.so.1()(64bit)" = "*"
