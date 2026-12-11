@@ -21,6 +21,10 @@ by unit tests so far, plus CI once the repo is pushed. See TESTING.md.
       with fakes on every OS.
 
 ## Before 1.0.0 (ideas, not designed yet)
+- [ ] **Next step:** macOS Apple Silicon only – drop the `x86_64-apple-darwin`
+      build and the `lipo` universal binary (Intel Macs are very low priority).
+      Halves the compile time on the scarce macOS arm64 runners. Then the .dmg
+      becomes `…-macos-arm64.dmg`; update README/TESTING ("universal").
 - [ ] Usable defaults: a new config works out of the box (interval 15m, end
       18:00) instead of "Not configured" on first start.
 - [ ] Several configured timers as **named presets** (decided: no weekly
