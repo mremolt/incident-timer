@@ -25,8 +25,10 @@ by unit tests so far, plus CI once the repo is pushed. See TESTING.md.
       build and the `lipo` universal binary (Intel Macs are very low priority).
       Halves the compile time on the scarce macOS arm64 runners. Then the .dmg
       becomes `…-macos-arm64.dmg`; update README/TESTING ("universal").
-- [ ] Usable defaults: a new config works out of the box (interval 15m, end
+- [x] Usable defaults: a new config works out of the box (interval 15m, end
       18:00) instead of "Not configured" on first start.
+- [x] "Start at login" only in the settings window (dropped from the tray
+      menu); the Linux autostart entry uses the app icon.
 - [ ] Several configured timers as **named presets** (decided: no weekly
       schedule – service hours are neither predictable nor on fixed weekdays).
       Picked from the tray menu when starting; the last used preset is
