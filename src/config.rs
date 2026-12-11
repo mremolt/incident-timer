@@ -139,7 +139,13 @@ pub fn write_keys(path: &Path, entries: &[(&str, Option<toml::Value>)]) -> Resul
     let text = std::fs::read_to_string(path)
         .with_context(|| format!("cannot read config file {}", path.display()))?;
     let updated = set_keys(&text, entries);
-    toml::from_str::<FileConfig>(&updated).context("internal error: generated invalid config")?;
+    toml::from_str::<FileConfig>(&updated).with_context(|| {
+        format!(
+            "cannot update {}: it contains something only a text editor can fix \
+             (e.g. a multi-line value); use \"Open config file\"",
+            path.display()
+        )
+    })?;
     let tmp = path.with_extension("toml.tmp");
     std::fs::write(&tmp, updated)
         .and_then(|()| std::fs::rename(&tmp, path))
@@ -404,6 +410,28 @@ mod tests {
         std::fs::write(&path, "interval = \"5m\"").unwrap();
         assert!(!create_if_missing(&path).unwrap());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "interval = \"5m\"");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A fresh directory per test (tests run in parallel in one process).
+    fn test_dir(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("incident-timer-test-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn write_keys_refuses_to_break_multiline_values() {
+        let dir = test_dir("multiline");
+        let path = dir.join("config.toml");
+        let original = "message = \"\"\"\nline one\nline two\"\"\"\n";
+        std::fs::write(&path, original).unwrap();
+        let err =
+            write_keys(&path, &[("message", Some(toml::Value::String("x".into())))]).unwrap_err();
+        assert!(format!("{err:#}").contains("text editor"), "{err:#}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
