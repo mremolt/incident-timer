@@ -17,7 +17,7 @@ use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuIt
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
 use crate::autostart;
-use crate::config::{self, FileConfig, Notice, Overrides, Settings};
+use crate::config::{self, Notice, Overrides, Settings};
 use crate::notify;
 use crate::timer::{Event, Timer, format_countdown};
 
@@ -39,6 +39,14 @@ enum Stopped {
     Finished,
 }
 
+/// Why there are no usable settings.
+enum ConfigProblem {
+    /// Interval or end time not set yet.
+    Incomplete,
+    /// The file doesn't parse or has invalid values.
+    Invalid,
+}
+
 struct Items {
     status: MenuItem,
     start_stop: MenuItem,
@@ -50,7 +58,7 @@ struct App {
     config_path: PathBuf,
     explicit_config: bool,
     config_mtime: Option<SystemTime>,
-    settings: Result<Settings, String>,
+    settings: Result<Settings, ConfigProblem>,
     timer: Option<Timer>,
     stopped: Stopped,
     tray: TrayIcon,
@@ -180,7 +188,7 @@ impl App {
             config_path,
             explicit_config,
             config_mtime: None,
-            settings: Err(String::new()),
+            settings: Err(ConfigProblem::Incomplete),
             timer: None,
             stopped: Stopped::Idle,
             tray,
@@ -274,13 +282,18 @@ impl App {
             return;
         }
         self.config_mtime = mtime;
-        let loaded = config::load(&self.config_path, false).and_then(|f: FileConfig| {
-            config::resolve(
+        let loaded = match config::load(&self.config_path, false) {
+            Ok(f) if f.interval.is_none() || f.end.is_none() => {
+                Err((ConfigProblem::Incomplete, None))
+            }
+            Ok(f) => config::resolve(
                 &Overrides::default(),
                 &f,
                 &self.config_path.display().to_string(),
             )
-        });
+            .map_err(|e| (ConfigProblem::Invalid, Some(e))),
+            Err(e) => Err((ConfigProblem::Invalid, Some(e))),
+        };
         match loaded {
             Ok(s) => {
                 if let Some(t) = self.timer.as_mut() {
@@ -288,11 +301,13 @@ impl App {
                 }
                 self.settings = Ok(s);
             }
-            Err(e) => {
+            Err((problem, error)) => {
+                if let Some(e) = error {
+                    eprintln!("warning: {e:#}");
+                }
                 // Keep a running timer going with the last good settings.
-                eprintln!("warning: {e:#}");
                 if self.timer.is_none() {
-                    self.settings = Err(format!("{e:#}"));
+                    self.settings = Err(problem);
                 }
             }
         }
@@ -335,7 +350,12 @@ impl App {
                 };
                 (format_countdown(t.remaining(&now)), status)
             }
-            (None, Err(_)) => (String::new(), "Not configured – open Settings".to_owned()),
+            (None, Err(ConfigProblem::Incomplete)) => {
+                (String::new(), "Not configured – open Settings".to_owned())
+            }
+            (None, Err(ConfigProblem::Invalid)) => {
+                (String::new(), "Config error – open Settings".to_owned())
+            }
             (None, Ok(_)) => (
                 String::new(),
                 match self.stopped {

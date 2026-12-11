@@ -146,6 +146,33 @@ pub fn write_keys(path: &Path, entries: &[(&str, Option<toml::Value>)]) -> Resul
         .with_context(|| format!("cannot write config file {}", path.display()))
 }
 
+/// Best-effort reading of a config file that doesn't parse as a whole: keeps
+/// every `key = value` line that is valid on its own, so one broken line
+/// (e.g. `end = 17:00` without quotes) doesn't lose the other settings.
+pub fn salvage(text: &str) -> FileConfig {
+    let mut table = toml::Table::new();
+    for line in text.lines() {
+        if let Ok(t) = toml::from_str::<toml::Table>(line) {
+            table.extend(t);
+        }
+    }
+    let text = |key: &str| {
+        table
+            .get(key)
+            .and_then(toml::Value::as_str)
+            .map(str::to_owned)
+    };
+    let flag = |key: &str| table.get(key).and_then(toml::Value::as_bool);
+    FileConfig {
+        interval: text("interval"),
+        end: text("end"),
+        title: text("title"),
+        message: text("message"),
+        sound: flag("sound"),
+        persistent: flag("persistent"),
+    }
+}
+
 /// Loads the config file. A missing file is fine unless it was named explicitly.
 pub fn load(path: &Path, explicit: bool) -> Result<FileConfig> {
     match std::fs::read_to_string(path) {
@@ -332,6 +359,28 @@ mod tests {
             &[("interval", Some(toml::Value::String("5m".into())))],
         );
         assert_eq!(again.matches("interval =").count(), 1);
+    }
+
+    #[test]
+    fn salvage_keeps_valid_lines() {
+        let f = salvage(
+            "# comment\ninterval = \"20m\"\nend = 17:00\ntitle = \"T\"\nsound = false\nbogus = 1\n",
+        );
+        assert_eq!(f.interval.as_deref(), Some("20m"));
+        assert_eq!(f.end, None);
+        assert_eq!(f.title.as_deref(), Some("T"));
+        assert_eq!(f.sound, Some(false));
+        assert_eq!(f.persistent, None);
+    }
+
+    #[test]
+    fn saving_repairs_a_broken_line() {
+        let fixed = set_keys(
+            "interval = \"20m\"\nend = 17:00\n",
+            &[("end", Some(toml::Value::String("17:00".into())))],
+        );
+        let f: FileConfig = toml::from_str(&fixed).unwrap();
+        assert_eq!(f.end.as_deref(), Some("17:00"));
     }
 
     #[test]

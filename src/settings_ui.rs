@@ -22,9 +22,18 @@ struct Form {
 }
 
 impl Form {
+    /// Opens even if the file is invalid (salvaging what it can), so a broken
+    /// config can be repaired from the tray instead of leaving it stuck.
     fn load(path: PathBuf) -> Result<Self> {
         config::create_if_missing(&path)?;
-        let f = config::load(&path, true)?;
+        let (f, status) = match config::load(&path, true) {
+            Ok(f) => (f, None),
+            Err(e) => {
+                let text = std::fs::read_to_string(&path).unwrap_or_default();
+                let msg = format!("{e:#}\n\nCheck the values below and save to repair the file.");
+                (config::salvage(&text), Some(Err(msg)))
+            }
+        };
         Ok(Form {
             interval: f.interval.unwrap_or_default(),
             end: f.end.unwrap_or_default(),
@@ -33,7 +42,7 @@ impl Form {
             sound: f.sound.unwrap_or(true),
             persistent: f.persistent.unwrap_or(true),
             path,
-            status: None,
+            status,
         })
     }
 
