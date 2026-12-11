@@ -1,6 +1,6 @@
 # incident-timer configuration.
 # Edit it here or via the tray's "Settings…" window; changes apply immediately.
-# `interval` and `end` are required.
+# `interval` and `end` are required; the values below work out of the box.
 #
 # Default location:
 #   Linux:   ~/.config/incident-timer/config.toml
@@ -8,11 +8,11 @@
 #   macOS:   ~/Library/Application Support/incident-timer/config.toml
 
 # Reminder interval: 90s, 15m, 1h30m, or a plain number of minutes (max 24h).
-# interval = "15m"
+interval = "15m"
 
 # End of shift (24h HH:MM). The last reminder is posted then and the timer stops.
 # If already past when started, it means tomorrow (night shifts).
-# end = "17:00"
+end = "18:00"
 
 # Notification text.
 # title   = "Incident check"

@@ -59,7 +59,7 @@ pub fn default_config_path() -> Option<PathBuf> {
     dirs::config_dir().map(|d| d.join("incident-timer").join("config.toml"))
 }
 
-/// Commented-out template written on first run.
+/// Template written on first run: usable defaults, everything else commented out.
 pub const TEMPLATE: &str = include_str!("../config.example.toml");
 
 /// Writes the template to `path` if no file exists there yet.
@@ -317,6 +317,8 @@ mod tests {
         assert_eq!(f.message.as_deref(), Some("Quote \" and \\ ok"));
         assert_eq!(f.persistent, Some(false));
         assert_eq!(f.title, None);
+        // The template's active defaults were replaced, not duplicated.
+        assert_eq!(out.matches("end =").count(), 1);
         // Explanatory comments survive.
         assert!(out.contains("# Reminder interval"));
         // Setting the same key again doesn't duplicate it.
@@ -355,10 +357,12 @@ mod tests {
     }
 
     #[test]
-    fn template_parses_and_requires_interval_and_end() {
+    fn template_works_out_of_the_box() {
         let f: FileConfig = toml::from_str(TEMPLATE).unwrap();
-        assert!(f.interval.is_none() && f.end.is_none());
-        assert!(resolve(&f, "x").is_err());
+        let s = resolve(&f, "x").unwrap();
+        assert_eq!(s.interval, SignedDuration::from_mins(15));
+        assert_eq!(s.end, jiff::civil::time(18, 0, 0, 0));
+        assert_eq!(s.notice, resolve_notice(&FileConfig::default()));
     }
 
     #[test]

@@ -15,7 +15,8 @@ incident-timer --help
 
 Settings live in a config file. On first start a commented template
 (`config.example.toml`) is created at the default location (`--help` shows the
-path for your OS); edit it via **Settings…** in the menu or in a text editor.
+path for your OS), set to a reminder every 15 minutes until 18:00, so **Start**
+works right away. Edit it via **Settings…** in the menu or in a text editor.
 Changes on disk are picked up while running. `interval` and `end` are required.
 
 The menu:

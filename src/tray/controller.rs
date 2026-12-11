@@ -609,6 +609,17 @@ mod tests {
     }
 
     #[test]
+    fn a_fresh_config_can_start_right_away() {
+        let f = Fixture::new("fresh", config::TEMPLATE);
+        let mut c = f.controller(Platform::Linux, FakeAutostart::default());
+        assert_eq!(config_notices(&c).len(), 0);
+        assert_eq!(last(&c).status, "Stopped");
+        c.on_menu(MenuAction::StartStop, &at(9, 0, 0));
+        assert_eq!(last(&c).title.as_deref(), Some("15:00"));
+        assert_eq!(c.services().desktop.settings_opened, 0);
+    }
+
+    #[test]
     fn an_incomplete_config_is_not_an_error() {
         let f = Fixture::new("config-incomplete", "# nothing set yet\n");
         let c = f.controller(Platform::Linux, FakeAutostart::default());
