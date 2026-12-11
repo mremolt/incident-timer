@@ -23,7 +23,7 @@ menu or in a text editor. Changes on disk are picked up while running.
 `end`), e.g. one per shift. The notification keys (`title`, `message`,
 `sound`, `persistent`) at the top are shared; a preset may override any of
 them. In the settings window presets are a table: add, rename, reorder (the
-order is the menu order), delete, and ⚙ for a preset's own notification
+order is the menu order), delete, and "Customize" for a preset's own notification
 settings. A config file from 0.3 or older (top-level `interval`/`end`) is
 read as one preset named "Default" and converted on the next Save.
 

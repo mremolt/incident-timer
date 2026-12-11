@@ -52,8 +52,8 @@ Then go through the list for your OS and note anything that doesn't match.
     night` (interval `2m`), Save. The menu shows both presets as check items
     and "Start (Default)". Check the other one: "Start (Late & night)"; Start,
     then switch back while running: the countdown restarts with `1m`.
-11. Settings: ⚙ on a preset, set its own title, Save: its reminders use that
-    title, the other preset's don't. Reorder with ↑/↓: the menu order follows.
+11. Settings: "Customize" on a preset, set its own title, Save: its reminders use that
+    title, the other preset's don't. Reorder with Up/Down: the menu order follows.
     Rename the checked preset, Save: it stays checked.
 12. Quit and start again: the last used preset is still checked.
 13. Menu → **Quit**: the icon disappears.

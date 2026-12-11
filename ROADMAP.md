@@ -41,8 +41,8 @@ by unit tests so far, plus CI once the repo is pushed. See TESTING.md.
         "Settings…" (only with two or more presets); Start uses the checked
         one ("Start (Early)"), the status line names it. Picking another one
         while running switches right away and restarts the countdown.
-      - Settings window: a table of all presets (name, interval, end, ⚙ for
-        the overrides, ↑/↓ to reorder = menu order, delete), "+ Add preset";
+      - Settings window: a table of all presets (name, interval, end, "Customize" for
+        the overrides, Up/Down to reorder = menu order, delete), "+ Add preset";
         renaming = editing the name, the state file follows the rename.
       - Last used preset: by name in a state file (OS state dir, e.g.
         `~/.local/state/incident-timer/state.toml`), not in the config; falls

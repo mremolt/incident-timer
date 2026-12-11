@@ -216,7 +216,7 @@ impl Form {
                 ui.add_space(8.0);
                 ui.separator();
                 ui.heading("Notifications");
-                ui.small("Shared by all presets; ⚙ on a preset overrides them.");
+                ui.small("Shared by all presets; \"Customize\" on a preset overrides them.");
                 ui.add_space(4.0);
                 self.shared_ui(ui);
 
@@ -265,62 +265,81 @@ impl Form {
         let (shared_sound, shared_persistent) = (self.sound, self.persistent);
         let mut action = None;
 
-        ui.horizontal(|ui| {
-            ui.add_sized([150.0, 16.0], egui::Label::new("Name"));
-            ui.add_sized([90.0, 16.0], egui::Label::new("Interval"));
-            ui.add_sized([70.0, 16.0], egui::Label::new("End"));
-        });
-        for (i, row) in self.presets.iter_mut().enumerate() {
-            ui.push_id(i, |ui| {
-                ui.horizontal(|ui| {
+        // Plain-text buttons: egui's default fonts have no symbol glyphs.
+        egui::Grid::new("presets")
+            .num_columns(4)
+            .spacing([8.0, 6.0])
+            .show(ui, |ui| {
+                ui.label("Name");
+                ui.label("Interval");
+                ui.label("End");
+                ui.end_row();
+                for (i, row) in self.presets.iter_mut().enumerate() {
                     let p = &mut row.edit;
-                    ui.add(egui::TextEdit::singleline(&mut p.name).desired_width(150.0));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut p.name)
+                            .id_salt(("name", i))
+                            .desired_width(140.0),
+                    );
                     ui.add(
                         egui::TextEdit::singleline(&mut p.interval)
+                            .id_salt(("interval", i))
                             .hint_text("15m")
-                            .desired_width(90.0),
+                            .desired_width(70.0),
                     );
                     ui.add(
                         egui::TextEdit::singleline(&mut p.end)
+                            .id_salt(("end", i))
                             .hint_text("17:00")
-                            .desired_width(70.0),
+                            .desired_width(60.0),
                     );
-                    let gear = if has_overrides(p) { "⚙*" } else { "⚙" };
-                    ui.toggle_value(&mut row.expanded, gear)
-                        .on_hover_text("Own notification settings for this preset");
-                    if ui
-                        .add_enabled(i > 0, egui::Button::new("↑"))
-                        .on_hover_text("Move up")
-                        .clicked()
-                    {
-                        action = Some(RowAction::Up(i));
-                    }
-                    if ui
-                        .add_enabled(i + 1 < count, egui::Button::new("↓"))
-                        .on_hover_text("Move down")
-                        .clicked()
-                    {
-                        action = Some(RowAction::Down(i));
-                    }
-                    if ui
-                        .add_enabled(count > 1, egui::Button::new("🗑"))
-                        .on_hover_text("Delete")
-                        .clicked()
-                    {
-                        action = Some(RowAction::Delete(i));
-                    }
-                });
-                if row.expanded {
-                    ui.indent("overrides", |ui| {
-                        overrides_ui(
-                            ui,
-                            &mut row.edit,
-                            (&shared_title, &shared_message),
-                            (shared_sound, shared_persistent),
-                        );
+                    ui.horizontal(|ui| {
+                        ui.push_id(i, |ui| {
+                            let label = if has_overrides(&row.edit) {
+                                "Customized"
+                            } else {
+                                "Customize"
+                            };
+                            ui.toggle_value(&mut row.expanded, label)
+                                .on_hover_text("Own notification settings for this preset");
+                            if ui.add_enabled(i > 0, egui::Button::new("Up")).clicked() {
+                                action = Some(RowAction::Up(i));
+                            }
+                            if ui
+                                .add_enabled(i + 1 < count, egui::Button::new("Down"))
+                                .clicked()
+                            {
+                                action = Some(RowAction::Down(i));
+                            }
+                            if ui
+                                .add_enabled(count > 1, egui::Button::new("Delete"))
+                                .clicked()
+                            {
+                                action = Some(RowAction::Delete(i));
+                            }
+                        });
                     });
-                    ui.add_space(4.0);
+                    ui.end_row();
                 }
+            });
+
+        for (i, row) in self.presets.iter_mut().enumerate() {
+            if !row.expanded {
+                continue;
+            }
+            ui.add_space(6.0);
+            let name = row.edit.name.trim();
+            let name = if name.is_empty() { "(no name)" } else { name };
+            ui.label(egui::RichText::new(format!("{name}: own notification settings")).strong());
+            ui.push_id(("overrides", i), |ui| {
+                ui.indent("overrides", |ui| {
+                    overrides_ui(
+                        ui,
+                        &mut row.edit,
+                        (&shared_title, &shared_message),
+                        (shared_sound, shared_persistent),
+                    );
+                });
             });
         }
         if let Some(action) = action {
