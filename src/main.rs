@@ -136,6 +136,7 @@ fn run() -> Result<()> {
                 Some(p) => config::load(p, explicit)?,
                 None => config::FileConfig::default(),
             };
+            notify::request_permission();
             notify::send(&config::resolve_notice(&file))?;
             println!("Test notification sent.");
             Ok(())

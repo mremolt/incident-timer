@@ -47,15 +47,16 @@ let them auto-hide):
 |---|---|---|
 | Linux (GNOME) | D-Bus `org.freedesktop.Notifications` | critical urgency (also shown during Do Not Disturb) |
 | Windows 11 | WinRT toast (shown as from PowerShell) | "Reminder" toast scenario |
-| macOS | `NSUserNotificationCenter` | set the alert style to **Alerts** in System Settings → Notifications |
+| macOS | `UNUserNotificationCenter` (asks for permission on first start) | set the alert style to **Alerts** in System Settings → Notifications → Incident Timer |
 
 Where the countdown shows:
 
 - **Linux (GNOME):** as text next to the icon. Needs the "AppIndicator and
   KStatusNotifierItem Support" extension.
 - **macOS:** as text next to the icon in the menu bar; no Dock icon.
-  Notifications come from the deprecated `NSUserNotificationCenter` and
-  probably appear as from Finder (the binary has no app bundle yet).
+  Notifications appear as from "Incident Timer"; macOS asks for permission
+  on the first start. They need the `.app` from the `.dmg` (a bare binary
+  can't send notifications).
 - **Windows:** the tray can't show text, so the icon is a badge with the
   minutes left (hours as `3h`), details in the tooltip. The exe has no
   console window; errors at startup (e.g. "already running") appear as a

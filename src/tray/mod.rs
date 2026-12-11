@@ -78,6 +78,8 @@ pub fn run(config: ConfigFile) -> Result<()> {
         logfile::warn(format_args!("{e:#}"));
     }
 
+    std::thread::spawn(crate::notify::request_permission);
+
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     // macOS: a menu bar app, no Dock icon or app menu.
     #[cfg(target_os = "macos")]

@@ -68,9 +68,10 @@ Then go through the list for your OS and note anything that doesn't match.
   System Settings → Privacy & Security → Open Anyway).
 - The icon follows the menu bar colour (light/dark); the countdown shows
   next to it as text. **No Dock icon** while the tray runs.
-- Notifications probably appear as from **Finder** (the app has no bundle
-  yet). For reminders that stay on screen, set that app's style to **Alerts**
-  in System Settings → Notifications. Please report which app they appear as.
+- First start: macOS asks whether Incident Timer may send notifications →
+  Allow. Notifications appear as from **Incident Timer**, with the default
+  sound. For reminders that stay on screen, set its style to **Alerts** in
+  System Settings → Notifications → Incident Timer.
 - Start at login: `~/Library/LaunchAgents/incident-timer.tray.plist`. macOS
   may show a "Background item added" notice.
 

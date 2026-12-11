@@ -1,6 +1,7 @@
 //! Native desktop notifications via notify-rust:
 //! D-Bus (org.freedesktop.Notifications) on Linux, `WinRT` toasts on Windows,
-//! `NSUserNotificationCenter` on macOS.
+//! `UNUserNotificationCenter` on macOS (needs the `.app` bundle and the
+//! user's permission, see `request_permission`).
 
 use anyhow::{Context, Result};
 use notify_rust::Notification;
@@ -12,7 +13,24 @@ const SOUND: &str = "message-new-instant"; // freedesktop sound theme name
 #[cfg(target_os = "windows")]
 const SOUND: &str = "Reminder";
 #[cfg(target_os = "macos")]
-const SOUND: &str = "NSUserNotificationDefaultSoundName";
+const SOUND: &str = ""; // UNUserNotificationCenter: the default sound
+
+/// macOS: asks for permission to show notifications (the system prompt
+/// appears once; later calls return the stored answer). Blocks, so call it
+/// off the UI thread. Elsewhere nothing to do.
+pub fn request_permission() {
+    #[cfg(target_os = "macos")]
+    match notify_rust::request_auth_blocking() {
+        Ok(true) => {}
+        Ok(false) => crate::logfile::warn(
+            "notifications are not allowed: enable them for Incident Timer in \
+             System Settings → Notifications",
+        ),
+        Err(e) => {
+            crate::logfile::warn(format_args!("cannot request notification permission: {e}"));
+        }
+    }
+}
 
 pub fn send(notice: &Notice) -> Result<()> {
     let mut n = Notification::new();

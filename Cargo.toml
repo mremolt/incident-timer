@@ -58,6 +58,11 @@ codegen-units = 1
 strip = true
 opt-level = "z"
 
+# macOS: UNUserNotificationCenter instead of the deprecated NSUserNotificationCenter.
+# Needs the .app bundle (scripts/package.sh); an unbundled binary can't notify.
+[target.'cfg(target_os = "macos")'.dependencies]
+notify-rust = { version = "4.19.0", features = ["preview-macos-un"] }
+
 [target."cfg(windows)".dependencies]
 windows-registry = "0.101.0"
 

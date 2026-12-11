@@ -65,11 +65,10 @@ by unit tests so far, plus CI once the repo is pushed. See TESTING.md.
 - [x] Countdown as menu bar title; icon as template image; no Dock icon
       (accessory activation policy).
 - [x] Start at login: LaunchAgent `~/Library/LaunchAgents/incident-timer.tray.plist`.
-- [ ] Notifications: today notify-rust's deprecated `NSUserNotificationCenter`
-      backend, which borrows Finder's bundle id (to verify). The `.app` bundle
-      now exists (`io.github.mremolt.incident-timer`, ad-hoc signed); next step:
-      notify-rust's `preview-macos-un` feature (`UNUserNotificationCenter`,
-      needs the bundle). Can't be tested locally – needs a Mac user.
+- [x] Notifications via `UNUserNotificationCenter` (notify-rust feature
+      `preview-macos-un`) in the `.app` bundle (`io.github.mremolt.incident-timer`,
+      ad-hoc signed); permission requested at start. Linted/built in CI only –
+      verify on a real Mac (permission prompt, default sound, "Alerts" style).
 - [x] Gatekeeper: `xattr` workaround documented (README, TESTING.md);
       signing/notarization stays under Distribution.
 
