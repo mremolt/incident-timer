@@ -74,3 +74,7 @@ Requires Rust (stable); on Linux also GTK 3 headers
 Binaries are unsigned: macOS Gatekeeper needs `xattr -d com.apple.quarantine <file>`
 (or System Settings → Privacy & Security → Open Anyway), Windows SmartScreen may
 warn on first start.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
