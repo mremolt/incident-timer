@@ -34,7 +34,7 @@ pub struct Overrides {
     pub no_persistent: bool,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Notice {
     pub title: String,
     pub message: String,
@@ -93,6 +93,53 @@ pub fn create_if_missing(path: &Path) -> Result<bool> {
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
         Err(e) => Err(e).with_context(|| format!("cannot create config file {}", path.display())),
     }
+}
+
+/// Rewrites `key = value` lines in config text while keeping comments and
+/// layout. An existing (or commented-out) line for the key is replaced in
+/// place, otherwise the line is appended. `None` comments an active line out,
+/// so the built-in default applies again.
+pub fn set_keys(text: &str, entries: &[(&str, Option<toml::Value>)]) -> String {
+    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    for (key, value) in entries {
+        let active = lines.iter().position(|l| key_of(l, false) == Some(key));
+        let commented = lines.iter().position(|l| key_of(l, true) == Some(key));
+        match (value, active, commented) {
+            (Some(v), Some(i), _) | (Some(v), None, Some(i)) => lines[i] = format!("{key} = {v}"),
+            (Some(v), None, None) => lines.push(format!("{key} = {v}")),
+            (None, Some(i), _) => lines[i] = format!("# {}", lines[i].trim_start()),
+            (None, None, _) => {}
+        }
+    }
+    let mut out = lines.join("\n");
+    out.push('\n');
+    out
+}
+
+/// The key of a `key = ...` line; with `commented`, of a `# key = ...` line.
+fn key_of(line: &str, commented: bool) -> Option<&str> {
+    let mut l = line.trim_start();
+    if commented {
+        l = l.strip_prefix('#')?.trim_start();
+    } else if l.starts_with('#') {
+        return None;
+    }
+    let end = l.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))?;
+    let (key, rest) = l.split_at(end);
+    (!key.is_empty() && rest.trim_start().starts_with('=')).then_some(key)
+}
+
+/// Updates keys in the config file (creating it from the template if needed).
+pub fn write_keys(path: &Path, entries: &[(&str, Option<toml::Value>)]) -> Result<()> {
+    create_if_missing(path)?;
+    let text = std::fs::read_to_string(path)
+        .with_context(|| format!("cannot read config file {}", path.display()))?;
+    let updated = set_keys(&text, entries);
+    toml::from_str::<FileConfig>(&updated).context("internal error: generated invalid config")?;
+    let tmp = path.with_extension("toml.tmp");
+    std::fs::write(&tmp, updated)
+        .and_then(|()| std::fs::rename(&tmp, path))
+        .with_context(|| format!("cannot write config file {}", path.display()))
 }
 
 /// Loads the config file. A missing file is fine unless it was named explicitly.
@@ -205,6 +252,47 @@ mod tests {
         assert_eq!(f.title, "T (last reminder)");
         assert!(f.message.starts_with("M\n") && f.message.contains("17:00"));
         assert!(!f.sound && f.persistent);
+    }
+
+    #[test]
+    fn set_keys_preserves_comments_and_layout() {
+        let text = "# Interval:\n# interval = \"15m\"\n\n# end = \"17:00\"\ntitle = \"Old\"\n# trailing\n";
+        let out = set_keys(
+            text,
+            &[
+                ("interval", Some(toml::Value::String("10m".into()))),
+                ("title", None),
+                ("sound", Some(toml::Value::Boolean(false))),
+            ],
+        );
+        assert_eq!(
+            out,
+            "# Interval:\ninterval = \"10m\"\n\n# end = \"17:00\"\n# title = \"Old\"\n# trailing\nsound = false\n"
+        );
+    }
+
+    #[test]
+    fn set_keys_on_template_roundtrips() {
+        let out = set_keys(
+            TEMPLATE,
+            &[
+                ("interval", Some(toml::Value::String("20m".into()))),
+                ("end", Some(toml::Value::String("16:30".into()))),
+                ("message", Some(toml::Value::String("Quote \" and \\ ok".into()))),
+                ("persistent", Some(toml::Value::Boolean(false))),
+            ],
+        );
+        let f: FileConfig = toml::from_str(&out).unwrap();
+        assert_eq!(f.interval.as_deref(), Some("20m"));
+        assert_eq!(f.end.as_deref(), Some("16:30"));
+        assert_eq!(f.message.as_deref(), Some("Quote \" and \\ ok"));
+        assert_eq!(f.persistent, Some(false));
+        assert_eq!(f.title, None);
+        // Explanatory comments survive.
+        assert!(out.contains("# Reminder interval"));
+        // Setting the same key again doesn't duplicate it.
+        let again = set_keys(&out, &[("interval", Some(toml::Value::String("5m".into())))]);
+        assert_eq!(again.matches("interval =").count(), 1);
     }
 
     #[test]

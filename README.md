@@ -29,9 +29,30 @@ Reminders are anchored to the start time (no drift); after suspend/resume
 missed reminders are collapsed into one. At the end time a final reminder
 ("… (last reminder)") is always posted, then the tool exits.
 
+## Top bar mode (Linux/GNOME; Windows/macOS later)
+
+```
+incident-timer tray
+```
+
+Shows an icon with a live countdown in the GNOME top bar (requires the
+"AppIndicator and KStatusNotifierItem Support" extension) and a menu:
+
+- **Start / Stop** – the timer waits for a manual Start after launch.
+- **I checked – restart countdown** – restarts the interval from now.
+- **Settings…** – small window to edit the config file (keeps comments).
+- **Open config file** – opens `config.toml` in your editor.
+- **Start at login** – writes/removes `~/.config/autostart/incident-timer.desktop`.
+
+At the end time the final reminder is posted and the timer stops; the app
+stays in the top bar. Config changes on disk are picked up while running.
+Only one tray instance can run at a time.
+
 ## Build
 
-Requires Rust (stable). `cargo test`, then:
+Requires Rust (stable); on Linux also GTK 3 headers
+(Fedora: `dnf install gtk3-devel`, Debian/Ubuntu: `apt install libgtk-3-dev`).
+`cargo test`, then:
 
 - `scripts/build.sh` – Linux binary, plus Windows `.exe` if the mingw cross
   toolchain is installed (Fedora: `dnf install mingw64-gcc rust-std-static-x86_64-pc-windows-gnu`).

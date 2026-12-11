@@ -1,6 +1,10 @@
+mod autostart;
 mod config;
 mod notify;
 mod schedule;
+mod settings_ui;
+mod timer;
+mod tray;
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -9,16 +13,20 @@ use std::time::Duration;
 
 use anyhow::Result;
 use chrono::{DateTime, Local};
-use clap::{CommandFactory, FromArgMatches, Parser};
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 
 use config::{Notice, Overrides};
-use schedule::{format_duration, next_reminder, resolve_end};
+use schedule::format_duration;
+use timer::{Event, Timer};
 
 /// Periodically reminds you via native desktop notifications to check for new incidents.
 /// Exits automatically at the configured end time.
 #[derive(Parser, Debug)]
-#[command(version)]
+#[command(version, args_conflicts_with_subcommands = true)]
 struct Cli {
+    #[command(subcommand)]
+    command: Option<Cmd>,
+
     /// Reminder interval, e.g. 15m, 1h30m, 90s (plain number = minutes)
     #[arg(short, long, value_name = "DURATION")]
     interval: Option<String>,
@@ -46,12 +54,20 @@ struct Cli {
     no_persistent: bool,
 
     /// Use this config file instead of the default location
-    #[arg(short, long, value_name = "PATH")]
+    #[arg(short, long, value_name = "PATH", global = true)]
     config: Option<PathBuf>,
 
     /// Send one test notification and exit
     #[arg(long)]
     test: bool,
+}
+
+#[derive(Subcommand, Debug)]
+enum Cmd {
+    /// Run in the top bar / system tray with countdown and menu
+    Tray,
+    /// Open the settings window
+    Settings,
 }
 
 fn main() -> ExitCode {
@@ -75,7 +91,8 @@ fn run() -> Result<()> {
             "Settings not given as flags are read from the config file:\n  {path_text}\n\n\
              Example config.toml:\n  interval = \"15m\"\n  end      = \"17:00\"\n  \
              title    = \"Incident check\"\n  message  = \"Look for new incidents in the queue.\"\n  \
-             sound    = true\n  persistent = true\n\n--interval and --end are required, either as flags or in the config."
+             sound    = true\n  persistent = true\n\n--interval and --end are required, either as flags or in the config.\n\n\
+Run `incident-timer tray` for the top bar app (countdown, start/stop, settings)."
         ))
         .get_matches();
     let cli = Cli::from_arg_matches(&matches)?;
@@ -94,6 +111,12 @@ fn run() -> Result<()> {
             Ok(false) => {}
             Err(e) => eprintln!("warning: {e:#}"),
         }
+    }
+
+    match cli.command {
+        Some(Cmd::Tray) => return tray::run(require_path(&config_path)?, explicit),
+        Some(Cmd::Settings) => return settings_ui::run(require_path(&config_path)?),
+        None => {}
     }
 
     let file = if config_path.as_os_str().is_empty() {
@@ -122,42 +145,43 @@ fn run() -> Result<()> {
     run_timer(&settings)
 }
 
+fn require_path(p: &std::path::Path) -> Result<PathBuf> {
+    anyhow::ensure!(!p.as_os_str().is_empty(), "no config directory found; pass --config");
+    Ok(p.to_owned())
+}
+
 fn run_timer(s: &config::Settings) -> Result<()> {
-    let start = Local::now();
-    let end_at = resolve_end(&start, s.end);
+    let mut timer = Timer::start(Local::now(), s.interval, s.end);
     println!(
         "Reminding every {} until {}. Press Ctrl+C to stop.",
         format_duration(s.interval),
-        end_at.format("%a %H:%M")
+        timer.end_at().format("%a %H:%M")
     );
 
     let mut count = 0u32;
     loop {
-        let now = Local::now();
-        if now >= end_at {
-            break;
+        if timer.ends_next() {
+            print_status(&format!("Next: end of shift at {}", timer.end_at().format("%H:%M")));
+        } else {
+            print_status(&format!("Next reminder at {}", timer.next_event().format("%H:%M:%S")));
         }
-        let next = next_reminder(&start, s.interval, &now);
-        if next >= end_at {
-            print_status(&format!("Next: end of shift at {}", end_at.format("%H:%M")));
-            sleep_until(&end_at);
-            break;
+        sleep_until(timer.next_event());
+        match timer.tick(&Local::now()) {
+            Some(Event::Reminder) => {
+                count += 1;
+                println!("\r[{}] Reminder #{count}            ", Local::now().format("%H:%M:%S"));
+                deliver(&s.notice);
+            }
+            Some(Event::Finished) => break,
+            None => {}
         }
-        print_status(&format!("Next reminder at {}", next.format("%H:%M:%S")));
-        sleep_until(&next);
-        if Local::now() >= end_at {
-            break;
-        }
-        count += 1;
-        println!("\r[{}] Reminder #{count}            ", Local::now().format("%H:%M:%S"));
-        deliver(&s.notice);
     }
 
     println!(
         "\r[{}] Final reminder (end time reached), stopping.      ",
         Local::now().format("%H:%M:%S")
     );
-    deliver(&s.notice.final_reminder(&end_at.format("%H:%M").to_string()));
+    deliver(&s.notice.final_reminder(&timer.end_at().format("%H:%M").to_string()));
     Ok(())
 }
 
